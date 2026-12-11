@@ -3,7 +3,7 @@ import { LocalizedError } from '@/i18n/errors';
 export type AIFeature = 'hpo' | 'acmg' | 'svcv4' | 'cnv_gain' | 'cnv_loss';
 export type AIDeployment = 'saas' | 'opensource';
 export class AIRequestError extends LocalizedError {
-  constructor(message: string, public readonly safeToRegenerate: boolean) { super(message); this.name = 'AIRequestError'; }
+  constructor(message: string, public readonly safeToRegenerate: boolean, public readonly requestId?: string) { super(message); this.name = 'AIRequestError'; }
 }
 export interface AIAssistanceSettings {
   enabled: boolean;

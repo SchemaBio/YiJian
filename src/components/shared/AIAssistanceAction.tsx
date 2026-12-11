@@ -77,7 +77,11 @@ export function AIAssistanceAction({ input, disabled = false, onResult, onBusyCh
       onResult(result); request.current = undefined;
     } catch (cause) {
       if (!nextController.signal.aborted && scopeRef.current === originalScope && cause instanceof AIRequestError && cause.safeToRegenerate) request.current = undefined;
-      if (!nextController.signal.aborted && scopeRef.current === originalScope) {const message=cause instanceof Error ? errorText(cause, t) : t("assistance.aiGenerationFailedRetryLater8bf8b5");setError(message);onError?.(message); }
+      if (!nextController.signal.aborted && scopeRef.current === originalScope) {
+        const baseMessage = cause instanceof Error ? errorText(cause, t) : t("assistance.aiGenerationFailedRetryLater8bf8b5");
+        const message = cause instanceof AIRequestError && cause.requestId ? `${baseMessage} ${t('assistance.requestIdRef', { p0: cause.requestId })}` : baseMessage;
+        setError(message); onError?.(message);
+      }
     } finally {
       if (controller.current === nextController) { running.current = false; setBusy(false); setServerRequestId(''); setCancelling(false); onBusyChange?.(false); if (charge) notifyBillingUpdated(); }
     }

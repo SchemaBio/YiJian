@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AIAssistanceProvider } from '@/components/providers/AIAssistanceProvider';
 import { AIAssistanceAction, AIResultCard } from './AIAssistanceAction';
-import { pendingAIAssistanceAdapter, type AIAssistanceAdapter, type AIAssistanceInput, type AIAssistanceResult } from '@/lib/ai-assistance';
+import { AIRequestError, pendingAIAssistanceAdapter, type AIAssistanceAdapter, type AIAssistanceInput, type AIAssistanceResult } from '@/lib/ai-assistance';
 
 function adapter(enabled = true): AIAssistanceAdapter {
   return { getSettings: vi.fn().mockResolvedValue({ enabled, connected: true, configured: true, billingEnabled: true, capabilities: { hpo: { enabled, mode: 'candidate', billingEnabled: true } } }), saveSettings: vi.fn(),
@@ -246,4 +246,15 @@ it('reports preparation failures and releases the spinner without submitting', a
  await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('本次未提交 AI 请求'));expect(button).toBeEnabled();expect(client.generate).not.toHaveBeenCalled();
  rerender(<AIAssistanceProvider deployment="opensource" adapter={client}><AIAssistanceAction input={{feature:'cnv_loss',calculator:{geneCount:BigInt('0')}}} onResult={vi.fn()}/></AIAssistanceProvider>);
  fireEvent.click(screen.getByRole('button',{name:'AI 生成CNV Loss 建议'}));await waitFor(()=>expect(client.generate).toHaveBeenCalledTimes(1));expect(client.generate).toHaveBeenCalledWith(expect.objectContaining({calculator:{geneCount:0}}),expect.anything());
+});
+
+it('displays the server request ID in the alert when an AI request fails', async () => {
+  const client = adapter();
+  client.generate = vi.fn().mockRejectedValue(new AIRequestError('assistance.modelOutputInvalid', true, 'req-hpo-99'));
+  render(<AIAssistanceProvider deployment="opensource" adapter={client}><AIAssistanceAction input={{ feature: 'hpo', diagnosis: '头痛' }} onResult={vi.fn()} /></AIAssistanceProvider>);
+  const button = screen.getByRole('button', { name: 'AI 生成HPO 候选术语' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('模型输出未通过结构化校验'));
+  expect(screen.getByRole('alert')).toHaveTextContent('请求编号：req-hpo-99');
 });

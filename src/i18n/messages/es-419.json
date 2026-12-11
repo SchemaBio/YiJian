@@ -2398,6 +2398,7 @@
     "hpoBillingNotReady": "El cobro de créditos de HPO aún no está listo. Contacta al administrador.",
     "hpoProductionPricing": "Cada extracción de candidatos HPO cuesta 1 crédito. Restaurar resultados guardados es gratis. Los cargos de otras funciones de IA se indican antes de usarlas.",
     "modelOutputInvalid": "La salida del modelo no superó la validación estructurada y no se adoptó. Regenere o solicite a un administrador que revise la auditoría de la solicitud.",
+    "requestIdRef": "ID de solicitud: {p0}",
     "modelProviderUnavailable": "La solicitud al modelo falló o agotó el tiempo. Revise la conexión del modelo y reintente.",
     "modelProviderTimeout": "La solicitud al modelo agotó el tiempo. Inténtalo de nuevo.",
     "modelToolBudgetExceeded": "Se superó el límite de consultas o llamadas a herramientas. No se entregó una evaluación válida; regenere más tarde.",

@@ -2398,6 +2398,7 @@
     "hpoBillingNotReady": "HPO credit billing is not ready. Contact your administrator.",
     "hpoProductionPricing": "Each HPO candidate extraction costs 1 credit. Restoring saved results is free. Charges for other AI features are shown before use.",
     "modelOutputInvalid": "The model output failed structured validation and was not adopted. Regenerate or ask an administrator to inspect the request audit.",
+    "requestIdRef": "Request ID: {p0}",
     "modelProviderUnavailable": "The model request failed or timed out. Check the model connection and retry.",
     "modelProviderTimeout": "The model request timed out. Please try again.",
     "modelToolBudgetExceeded": "The retrieval or tool-call budget was exceeded. No valid assessment was delivered; regenerate later.",

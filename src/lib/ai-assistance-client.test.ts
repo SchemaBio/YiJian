@@ -5,6 +5,20 @@ vi.mock('./api', () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }))
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe('SepiLens platform adapter', () => {
+  it.each([
+    ['AI_OUTPUT_INVALID', 'assistance.modelOutputInvalid'],
+    ['AI_PROVIDER_TIMEOUT', 'assistance.modelProviderTimeout'],
+    ['AI_PROVIDER_UNAVAILABLE', 'assistance.modelProviderUnavailable'],
+  ])('reports HPO failure %s without submitting a second request', async (errorCode, messageKey) => {
+    vi.mocked(api.post).mockResolvedValue({ requestId: 'hpo-id', status: 'failed', errorCode });
+    const result = httpAIAssistanceAdapter.generate({ feature: 'hpo', diagnosis: 'synthetic' }, {
+      requestId: 'key', confirmedCharge: true, signal: new AbortController().signal,
+    });
+    await expect(result).rejects.toMatchObject({ messageKey, safeToRegenerate: true, requestId: 'hpo-id' });
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
   it('shows the specific structured-output failure without substituting a baseline', async () => {
     vi.mocked(api.post).mockResolvedValue({ requestId: 'request-invalid', status: 'failed', errorCode: 'AI_OUTPUT_INVALID' });
     await expect(httpAIAssistanceAdapter.generate({ feature: 'acmg', taskId: 'task' }, { requestId: 'key', confirmedCharge: false, signal: new AbortController().signal })).rejects.toThrow('模型输出未通过结构化校验');

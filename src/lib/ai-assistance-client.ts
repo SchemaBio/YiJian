@@ -62,7 +62,7 @@ export const httpAIAssistanceAdapter: AIAssistanceAdapter = {
       }
       if (view.status === 'cancelled') throw new AIRequestError('AI 请求已取消。', true);
       if (view.status === 'expired') throw new AIRequestError('AI 结果已删除或超过保留期限。', true);
-      if (view.status === 'failed' || view.status === 'uncertain') throw new AIRequestError(ERRORS[view.errorCode ?? ''] ?? 'AI 请求未成功交付，请查看配置和引擎状态。', view.status === 'failed');
+      if (view.status === 'failed' || view.status === 'uncertain') throw new AIRequestError(ERRORS[view.errorCode ?? ''] ?? 'AI 请求未成功交付，请查看配置和引擎状态。', view.status === 'failed', view.requestId);
       await pause(options.signal);
       view = await observeResponse(options.signal, 30000, 'assistance.aiStatusTimedOut', signal => api.get<RequestView>(`${ROOT}/requests/${encodeURIComponent(view.requestId)}`, { signal }));
     }
