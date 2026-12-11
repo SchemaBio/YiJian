@@ -2,6 +2,12 @@ import { expect, it } from 'vitest';
 import { errorText, LocalizedError } from './errors';
 import { createTextTranslator } from './text';
 import { ApiError } from '@/lib/api';
+it.each(['zh-CN', 'zh-Hant', 'en', 'es-419'] as const)('localizes sample ID conflicts in %s', locale => {
+  const t = createTextTranslator(locale);
+  const conflict = new ApiError(409, 'Conflict', { error: 'internal_id already exists' });
+  expect(errorText(conflict, t)).toBe(t('sampleImport.exists'));
+});
+
 it.each(['zh-CN', 'zh-Hant', 'en', 'es-419'] as const)('localizes approved accounts awaiting example data in %s', locale => {
   const t = createTextTranslator(locale);
   expect(errorText('account example data is preparing', t)).toBe(t('registration.examplePreparing'));

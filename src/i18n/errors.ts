@@ -44,6 +44,7 @@ const backendMessages: Record<string, string> = {
   'authentication failed': 'backendErrors.authenticationFailed',
   'invalid old password': 'backendErrors.invalidOldPassword',
   'email already exists': 'backendErrors.emailExists',
+  'internal_id already exists': 'sampleImport.exists',
   'invalid system role': 'backendErrors.invalidRole',
   'cannot delete your own account': 'backendErrors.cannotDeleteSelf',
   'cannot deactivate your own account': 'backendErrors.cannotDeactivateSelf',
