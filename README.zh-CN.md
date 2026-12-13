@@ -2,7 +2,13 @@
 
 [English](./README.md) | **中文**
 
-开源的胚系生物信息分析与变异注释 Web 前端。覆盖从 FASTQ 到分析结果的路径：质控、变异注释和结果浏览。对接自部署的 [Octopus](https://github.com/SchemaBio/Octopus) API。
+开源的胚系（遗传病）生物信息分析与变异解读全栈产品。本仓库统一承载 Next.js 前端（`web/`）、融合了遗传核心业务的 Go 单二进制后端（`server/`，编译期基于通用内核框架 [Octopus](https://github.com/SchemaBio/Octopus) 装配 `yijian-server`）以及社区自部署配置（`deploy/`）。
+
+## 仓库目录结构
+
+- `web/` — Next.js 16 遗传病前端应用（DuckDB-WASM、IGV、变异审核与报告界面）
+- `server/` — Go 遗传病特化后端（`cmd/yijian-server`），通过 `Octopus/pkg/app` + `internal/germline` 插件构建单二进制（涵盖家系模型、7 类遗传变异、ACMG/SVC v4、HPO/SepiLens 评估集成，并完整保留存量 `octopus` 数据库原地无损升级钩子）
+- `deploy/` — 开源自部署 Docker Compose 配置（保持 `postgres18-data` 卷与 `octopus` 库名兼容，支持原地平滑升级）
 
 采用 [Apache License 2.0](./LICENSE)。
 
@@ -34,19 +40,26 @@ CNV 基线校正任务（`baseline_fix`）产出的是基线资源，不是解�
 
 ## 环境要求
 
-- Node.js 22
-- pnpm 9.15.9（见 `package.json` 的 `packageManager`）
-- 可访问的 Octopus API（默认 `http://localhost:8080/api`）
+- Node.js 22 与 pnpm 9.15.9（`web/`）
+- Go 1.25+（`server/`）
+- PostgreSQL 18（本地或通过 `deploy/docker-compose.yml` 启动）
 
 ## 本地开发
 
 ```sh
+# 1. 启动遗传病 Go 后端（server/）
+cd server
+go test ./...
+go run ./cmd/yijian-server
+
+# 2. 启动 Next.js 前端（web/）
+cd web
 cp .env.example .env.local
 pnpm install
 pnpm dev
 ```
 
-默认开发配置直连 `http://localhost:8080/api`。
+完整自部署说明见 [`deploy/README.md`](./deploy/README.md)。
 
 ## 配置
 

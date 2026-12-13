@@ -2,7 +2,13 @@
 
 **English** | [中文](./README.zh-CN.md)
 
-Open-source web frontend for germline bioinformatics analysis and variant annotation. It covers the path from FASTQ to analysis results: quality control, variant annotation, and result browsing. It connects to a self-hosted [Octopus](https://github.com/SchemaBio/Octopus) API.
+Open-source full-stack germline bioinformatics analysis and variant interpretation platform. It unifies the Next.js web application (`web/`), the germline-specialized Go backend (`server/`, compiling `yijian-server` on top of the shared [Octopus](https://github.com/SchemaBio/Octopus) Go core framework), and self-hosted deployment assets (`deploy/`).
+
+## Repository Layout
+
+- `web/` — Next.js 16 germline web application (DuckDB-WASM, IGV, variant review & reporting UI)
+- `server/` — Go germline backend (`cmd/yijian-server`), built as a single binary via `Octopus/pkg/app` + `internal/germline` plugin (pedigree, 7 germline variant classes, ACMG/SVC v4, HPO/SepiLens integration, and 100% in-place PostgreSQL `octopus` DB upgrade compatibility)
+- `deploy/` — Self-hosted Docker Compose topology (`postgres18-data` volume & `octopus` database preserved for zero-ETL upgrades)
 
 Licensed under the [Apache License 2.0](./LICENSE).
 
@@ -32,19 +38,26 @@ CNV baseline-correction tasks (`baseline_fix`) produce baseline resources, not i
 
 ## Requirements
 
-- Node.js 22
-- pnpm 9.15.9 (`packageManager` in `package.json`)
-- A reachable Octopus API (default `http://localhost:8080/api`)
+- Node.js 22 & pnpm 9.15.9 (for `web/`)
+- Go 1.25+ (for `server/`)
+- PostgreSQL 18 (self-hosted or via `deploy/docker-compose.yml`)
 
 ## Local development
 
 ```sh
+# 1. Start the germline Go backend (server/)
+cd server
+go test ./...
+go run ./cmd/yijian-server
+
+# 2. Start the Next.js frontend (web/)
+cd web
 cp .env.example .env.local
 pnpm install
 pnpm dev
 ```
 
-The default development configuration connects directly to `http://localhost:8080/api`. For a complete deployment, see the [Octopus self-hosted guide](https://github.com/SchemaBio/Octopus/blob/main/deploy/README.md).
+For a complete self-hosted deployment, see [`deploy/README.md`](./deploy/README.md).
 
 ## Configuration
 
