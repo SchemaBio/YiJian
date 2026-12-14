@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
-	"github.com/SchemaBio/YiJian/server/internal/database"
+	octoverlay "github.com/SchemaBio/Octopus/pkg/overlay"
+	octtask "github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -19,7 +19,7 @@ import (
 func (s *TaskService) claimLocalStart(ctx context.Context, id string) (*model.Task, model.TaskStatus, error) {
 	var task model.Task
 	var previous model.TaskStatus
-	err := database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", id).First(&task).Error; err != nil {
 			return fmt.Errorf("task not found: %s", id)
 		}
@@ -76,7 +76,7 @@ func (s *TaskService) releaseLocalStart(task *model.Task) {
 
 func (s *TaskService) enqueueCVM(ctx context.Context, id string, actor model.OverlayActor) (*model.Task, error) {
 	var task model.Task
-	err := database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", id).First(&task).Error; err != nil {
 			return err
 		}
@@ -84,11 +84,6 @@ func (s *TaskService) enqueueCVM(ctx context.Context, id string, actor model.Ove
 			return err
 		}
 		if task.ExecutionPhase != "" && task.ExecutionPhase != "idle" && task.ExecutionPhase != "terminal" {
-			// A pre-outbox deployment or an interrupted migration may leave an
-			// active dispatching task without its durable submission row. Repeated
-			// start requests must repair that intent while retaining the same
-			// attempt; running/archiving/terminating phases do not need a new
-			// submission.
 			if cvmPhaseNeedsSubmission(task.ExecutionPhase) && task.ExecutionAttemptID != "" {
 				now := time.Now().UTC()
 				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.CVMSubmission{
@@ -111,7 +106,6 @@ func (s *TaskService) enqueueCVM(ctx context.Context, id string, actor model.Ove
 			return err
 		}
 		retrying := task.Status == model.TaskStatusFailed || task.Status == model.TaskStatusCancelled
-		// Legacy live attempts are adopted without changing their identity.
 		if task.ExecutionAttemptID == "" || cvmAttemptStateTerminal(task.VMStatus) || task.ExecutionPhase == "terminal" {
 			task.ExecutionAttemptID = uuid.NewString()
 			task.LastCVMEventVersion = 0
@@ -145,9 +139,6 @@ func (s *TaskService) enqueueCVM(ctx context.Context, id string, actor model.Ove
 	return &task, err
 }
 
-// A new execution must not inherit the previous attempt's first-report clock.
-// Keep this reset inside the new-attempt branch so adopted submissions retain
-// their original deadline and heartbeat history.
 func resetCVMWorkflowObservation(task *model.Task) {
 	task.SepiidaFirstReportExpectedAt = nil
 	task.SepiidaFirstReportedAt = nil
@@ -158,12 +149,7 @@ func resetCVMWorkflowObservation(task *model.Task) {
 }
 
 func cvmPhaseNeedsSubmission(phase string) bool {
-	switch strings.ToLower(strings.TrimSpace(phase)) {
-	case "dispatching", "waiting_quota", "waiting_capacity":
-		return true
-	default:
-		return false
-	}
+	return octtask.CVMPhaseNeedsSubmission(phase)
 }
 
 func cvmTerminationReason(task *model.Task, fallback string) string {
@@ -185,13 +171,16 @@ func cvmTerminationReason(task *model.Task, fallback string) string {
 
 func (s *TaskService) cancelCVM(ctx context.Context, id string, requests ...model.CVMCancelRequest) (*model.Task, error) {
 	var task model.Task
-	err := database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", id).First(&task).Error; err != nil {
 			return err
 		}
-		request := model.CVMCancelRequest{TaskUUID: task.UUID, AttemptID: task.ExecutionAttemptID, Reason: model.OverlayTaskEventCancelled}
+		request := model.CVMCancelRequest{Product: model.GermlineProduct, TaskUUID: task.UUID, AttemptID: task.ExecutionAttemptID, Reason: model.OverlayTaskEventCancelled}
 		if len(requests) > 0 {
 			request = requests[0]
+			if request.Product == "" {
+				request.Product = model.GermlineProduct
+			}
 			if request.TaskUUID == "" {
 				request.TaskUUID = task.UUID
 			}
@@ -212,10 +201,6 @@ func (s *TaskService) cancelCVM(ctx context.Context, id string, requests ...mode
 			return nil
 		}
 		if task.ExecutionPhase == "terminating" {
-			// Cancellation is a durable command. A repeated stop/delete request
-			// must repair a missing outbox row after an upgrade, but it must not
-			// bump the task version or emit another lifecycle event while the
-			// original release is already in flight.
 			if task.ExecutionAttemptID == "" {
 				return nil
 			}
@@ -247,7 +232,6 @@ func (s *TaskService) cancelCVM(ctx context.Context, id string, requests ...mode
 		task.Version++
 		now := time.Now().UTC()
 		task.PhaseUpdatedAt = &now
-		// Keep the task visible until Squid confirms that its resource is gone.
 		if err := tx.Save(&task).Error; err != nil {
 			return err
 		}
@@ -260,9 +244,6 @@ func (s *TaskService) cancelCVM(ctx context.Context, id string, requests ...mode
 		}).Error; err != nil {
 			return err
 		}
-		// A pending dispatch must never be sent after cancellation. If a worker
-		// already sent it, the cancellation outbox still reconciles that same
-		// attempt with Squid.
 		return tx.Model(&model.CVMSubmission{}).Where("attempt_id = ? AND delivered = FALSE", task.ExecutionAttemptID).Updates(map[string]interface{}{
 			"delivered":  true,
 			"last_error": "dispatch cancelled before acknowledgement",
@@ -271,147 +252,73 @@ func (s *TaskService) cancelCVM(ctx context.Context, id string, requests ...mode
 	return &task, err
 }
 
-func (s *TaskService) StartExecutionDelivery(ctx context.Context) {
-	if s.overlay == nil {
-		return
+// StartExecutionDelivery delegates durable ExecutionOutbox, CVMSubmission, and
+// CVMCancellation delivery to the Octopus core taskengine.Engine.
+func (s *TaskService) StartExecutionDelivery(ctx context.Context) func() {
+	eng := s.getEngine()
+	if eng == nil || eng.Overlay() == nil {
+		return func() {}
 	}
-	s.adoptLegacyExecutions(ctx)
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			s.deliverExecutionEvents(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+	return eng.StartDeliveryWorkers(ctx, octtask.DeliveryOptions{
+		Interval:    5 * time.Second,
+		Limit:       100,
+		AdoptLegacy: s.adoptLegacyExecutions,
+		Submissions: s.cvmSubmissionCallbacks(),
+	})
+}
+
+func (s *TaskService) cvmSubmissionCallbacks() octtask.SubmissionCallbacks {
+	return octtask.SubmissionCallbacks{
+		LoadTask: func(_ context.Context, taskUUID string) (string, bool, bool, error) {
+			task, err := s.repo.FindByUUID(taskUUID)
+			if err != nil || task == nil {
+				return "", false, false, err
 			}
-		}
-	}()
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			s.deliverExecutions(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+			return task.ExecutionAttemptID, !cvmAttemptNoLongerDispatchable(task), true, nil
+		},
+		BuildRequest: func(ctx context.Context, taskUUID string) (octoverlay.CVMDispatchRequest, error) {
+			task, err := s.repo.FindByUUID(taskUUID)
+			if err != nil {
+				return octoverlay.CVMDispatchRequest{}, err
 			}
-		}
-	}()
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			s.deliverCVMCancellations(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+			req, err := s.buildCVMDispatchRequest(ctx, model.OverlayActor{UserID: task.CreatedBy, OrgID: task.ExternalOrgID}, task)
+			if err != nil {
+				return octoverlay.CVMDispatchRequest{}, err
 			}
-		}
-	}()
+			return req.ToOctopus(), nil
+		},
+		OnRejected: func(_ context.Context, taskUUID, attemptID string, dispatchErr error) bool {
+			latest, findErr := s.repo.FindByUUID(taskUUID)
+			if findErr != nil || latest == nil || latest.ExecutionAttemptID != attemptID {
+				return false
+			}
+			if cvmAttemptNoLongerDispatchable(latest) {
+				return true
+			}
+			latest.ExecutionReasonCode = cvmDispatchFailureReason(dispatchErr)
+			latest.Status = model.TaskStatusFailed
+			latest.ExecutionPhase = "terminal"
+			latest.VMStatus = "LAUNCH_FAILED"
+			latest.StartedAt = nil
+			latest.Error = dispatchErr.Error()
+			now := time.Now().UTC()
+			latest.FinishedAt = &now
+			latest.PhaseUpdatedAt = &now
+			return s.repo.Update(latest) == nil
+		},
+	}
 }
 
 func (s *TaskService) deliverExecutions(ctx context.Context) {
-	db := database.GetDB().WithContext(ctx)
-	var jobs []model.CVMSubmission
-	if err := db.Where("delivered = FALSE AND next_retry_at <= ?", time.Now().UTC()).Order("created_at").Limit(100).Find(&jobs).Error; err != nil {
-		return
-	}
-	for _, job := range jobs {
-		now := time.Now().UTC()
-		claim := db.Model(&model.CVMSubmission{}).Where("attempt_id = ? AND delivered = FALSE AND next_retry_at <= ?", job.AttemptID, now).Update("next_retry_at", now.Add(2*time.Minute))
-		if claim.Error != nil || claim.RowsAffected != 1 {
-			continue
-		}
-		task, err := s.repo.FindByUUID(job.TaskUUID)
-		if err != nil {
-			// A task removed during an upgrade must not be dispatched from a
-			// stale submission. There is no safe execution request to rebuild.
-			_ = db.Model(&job).Update("delivered", true).Error
-			continue
-		}
-		if task.ExecutionAttemptID != job.AttemptID {
-			_ = db.Model(&job).Update("delivered", true).Error
-			continue
-		}
-		if cvmAttemptNoLongerDispatchable(task) {
-			// A cancellation or a terminal callback owns this attempt now. The
-			// durable cancellation/event outbox will perform the corresponding
-			// Squid action; never submit the original request after that fence.
-			_ = db.Model(&job).Updates(map[string]interface{}{
-				"delivered":  true,
-				"last_error": "dispatch skipped because the attempt is terminating or terminal",
-			}).Error
-			continue
-		}
-		request, err := s.loadOrPersistCVMSubmissionRequest(ctx, db, &job, task)
-		var response *model.CVMDispatchResponse
-		if err == nil {
-			response, err = s.overlay.DispatchCVMTask(ctx, request)
-		}
-		if err != nil {
-			_ = db.Model(&job).Updates(map[string]interface{}{"last_error": err.Error(), "next_retry_at": time.Now().UTC().Add(15 * time.Second)}).Error
-			if cvmDispatchQueuePaused(err) {
-				_ = db.Model(&model.Task{}).
-					Where("uuid = ? AND execution_attempt_id = ? AND status = ? AND execution_phase = ? AND COALESCE(execution_reason_code, '') = ''",
-						task.UUID, job.AttemptID, model.TaskStatusQueued, "dispatching").
-					Update("execution_reason_code", cvmQueuePausedReason).Error
-				continue
-			}
-			if !OverlayDispatchOutcomeUnknown(err) {
-				// A cancellation may win while the HTTP request is in flight. Do
-				// not turn that newer terminal intent into a dispatch failure when
-				// Squid rejects the now-tombstoned attempt.
-				latest, findErr := s.repo.FindByUUID(job.TaskUUID)
-				if findErr == nil && latest != nil && latest.ExecutionAttemptID == job.AttemptID && !cvmAttemptNoLongerDispatchable(latest) {
-					// The HTTP rejection proves only that this delivery attempt was
-					// not acknowledged. Squid may already have a durable terminal
-					// record for the same attempt, so route the failure through the
-					// normal terminal event and let Squid reconcile/refund it
-					// idempotently instead of bypassing cleanup.
-					latest.ExecutionReasonCode = cvmDispatchFailureReason(err)
-					latest.Status = model.TaskStatusFailed
-					latest.ExecutionPhase = "terminal"
-					latest.VMStatus = "LAUNCH_FAILED"
-					latest.StartedAt = nil
-					latest.Error = err.Error()
-					now := time.Now().UTC()
-					latest.FinishedAt = &now
-					latest.PhaseUpdatedAt = &now
-					if s.repo.Update(latest) == nil {
-						_ = db.Model(&job).Update("delivered", true).Error
-					}
-				} else if findErr == nil && latest != nil && latest.ExecutionAttemptID == job.AttemptID {
-					_ = db.Model(&job).Update("delivered", true).Error
-				}
-			}
-			continue
-		}
-		// Squid's versioned outbox is authoritative; this response only acknowledges
-		// durable receipt, and cannot roll back a callback which arrived first.
-		if response != nil && response.Accepted {
-			_ = db.Model(&model.Task{}).
-				Where("uuid = ? AND execution_attempt_id = ? AND status = ? AND execution_phase = ? AND execution_reason_code = ?",
-					task.UUID, job.AttemptID, model.TaskStatusQueued, "dispatching", cvmQueuePausedReason).
-				Update("execution_reason_code", "").Error
-			_ = db.Model(&job).Update("delivered", true).Error
-		}
+	if eng := s.getEngine(); eng != nil {
+		_, _ = eng.DeliverCVMSubmissions(ctx, 100, s.cvmSubmissionCallbacks())
 	}
 }
 
-const cvmQueuePausedReason = "CVM_QUEUE_PAUSED"
+const cvmQueuePausedReason = octtask.CVMQueuePausedReason
 
 func cvmDispatchQueuePaused(err error) bool {
-	var httpErr *OverlayHTTPError
-	if !errors.As(err, &httpErr) || httpErr.Status != http.StatusBadGateway {
-		return false
-	}
-	var response model.CVMDispatchResponse
-	return json.Unmarshal([]byte(httpErr.Body), &response) == nil && !response.Accepted &&
-		response.Reason == "new execution submissions are temporarily paused"
+	return octtask.CVMDispatchQueuePaused(err)
 }
 
 func cvmDispatchFailureReason(err error) string {
@@ -438,124 +345,40 @@ func cvmAttemptNoLongerDispatchable(task *model.Task) bool {
 	}
 }
 
-// loadOrPersistCVMSubmissionRequest freezes the first server-generated
-// dispatch payload for an attempt. The conditional update is the fence for
-// two Octopus workers which both observed an empty snapshot after a restart;
-// a worker which loses the race reloads the winner's exact payload instead of
-// sending a request built from different presigned URLs or task inputs.
 func (s *TaskService) loadOrPersistCVMSubmissionRequest(ctx context.Context, db *gorm.DB, job *model.CVMSubmission, task *model.Task) (model.CVMDispatchRequest, error) {
-	var request model.CVMDispatchRequest
-	if strings.TrimSpace(job.RequestJSON) != "" {
-		if err := json.Unmarshal([]byte(job.RequestJSON), &request); err != nil {
-			return request, fmt.Errorf("invalid persisted CVM dispatch request: %w", err)
+	eng := s.getEngine()
+	req, err := eng.LoadOrPersistCVMSubmissionRequest(ctx, db, job, func(c context.Context) (octoverlay.CVMDispatchRequest, error) {
+		built, err := s.buildCVMDispatchRequest(c, model.OverlayActor{UserID: task.CreatedBy, OrgID: task.ExternalOrgID}, task)
+		if err != nil {
+			return octoverlay.CVMDispatchRequest{}, err
 		}
-		return request, nil
-	}
-
-	built, err := s.buildCVMDispatchRequest(ctx, model.OverlayActor{UserID: task.CreatedBy, OrgID: task.ExternalOrgID}, task)
+		return built.ToOctopus(), nil
+	})
 	if err != nil {
-		return request, err
+		return model.CVMDispatchRequest{}, err
 	}
-	payload, err := json.Marshal(built)
-	if err != nil {
-		return request, err
-	}
-	result := db.Model(&model.CVMSubmission{}).
-		Where("attempt_id = ? AND COALESCE(request_json, '') = ?", job.AttemptID, "").
-		Update("request_json", string(payload))
-	if result.Error != nil {
-		return request, result.Error
-	}
-	if result.RowsAffected == 1 {
-		job.RequestJSON = string(payload)
-		return built, nil
-	}
-
-	var stored model.CVMSubmission
-	if err := db.Where("attempt_id = ?", job.AttemptID).First(&stored).Error; err != nil {
-		return request, err
-	}
-	if strings.TrimSpace(stored.RequestJSON) == "" {
-		return request, fmt.Errorf("CVM dispatch request snapshot was not persisted")
-	}
-	if err := json.Unmarshal([]byte(stored.RequestJSON), &request); err != nil {
-		return request, fmt.Errorf("invalid persisted CVM dispatch request: %w", err)
-	}
-	job.RequestJSON = stored.RequestJSON
-	return request, nil
+	var out model.CVMDispatchRequest
+	raw, _ := json.Marshal(req)
+	_ = json.Unmarshal(raw, &out)
+	return out, nil
 }
 
 func (s *TaskService) deliverExecutionEvents(ctx context.Context) {
-	db := database.GetDB().WithContext(ctx)
-	var events []model.ExecutionOutbox
-	if db.Where("delivered = FALSE AND next_retry_at <= ?", time.Now().UTC()).Order("created_at").Limit(100).Find(&events).Error != nil {
-		return
-	}
-	for _, event := range events {
-		var request model.OverlayTaskEventRequest
-		if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
-			// A corrupt outbox row cannot be repaired by retrying the HTTP call,
-			// but it must remain observable and out of the hot loop. Keep it in
-			// the outbox with a long retry delay so an operator can repair the
-			// payload or inspect the error without silently dropping the event.
-			_ = db.Model(&model.ExecutionOutbox{}).Where("id = ?", event.ID).Updates(map[string]interface{}{
-				"last_error":    fmt.Sprintf("invalid execution event payload: %v", err),
-				"next_retry_at": time.Now().UTC().Add(24 * time.Hour),
-			}).Error
-			continue
-		}
-		err := s.overlay.EmitTaskEvent(ctx, request)
-		if err == nil {
-			_ = db.Model(&event).Update("delivered", true).Error
-		} else {
-			_ = db.Model(&event).Updates(map[string]interface{}{"last_error": err.Error(), "next_retry_at": time.Now().UTC().Add(15 * time.Second)}).Error
-		}
+	if eng := s.getEngine(); eng != nil {
+		_, _ = eng.DeliverExecutionEvents(ctx, 100)
 	}
 }
 
 func (s *TaskService) deliverCVMCancellations(ctx context.Context) {
-	db := database.GetDB().WithContext(ctx)
-	var jobs []model.CVMCancellation
-	if db.Where("delivered = FALSE AND next_retry_at <= ?", time.Now().UTC()).Order("created_at").Limit(100).Find(&jobs).Error != nil {
-		return
-	}
-	for _, job := range jobs {
-		now := time.Now().UTC()
-		claim := db.Model(&model.CVMCancellation{}).Where("attempt_id = ? AND delivered = FALSE AND next_retry_at <= ?", job.AttemptID, now).Update("next_retry_at", now.Add(2*time.Minute))
-		if claim.Error != nil || claim.RowsAffected != 1 {
-			continue
-		}
-		var request model.CVMCancelRequest
-		if err := json.Unmarshal([]byte(job.Payload), &request); err != nil {
-			_ = db.Model(&model.CVMCancellation{}).Where("attempt_id = ?", job.AttemptID).Updates(map[string]interface{}{
-				"last_error":    fmt.Sprintf("invalid CVM cancellation payload: %v", err),
-				"next_retry_at": time.Now().UTC().Add(24 * time.Hour),
-			}).Error
-			continue
-		}
-		if err := s.overlay.CancelCVMTask(ctx, request); err != nil {
-			_ = db.Model(&model.CVMCancellation{}).Where("attempt_id = ?", job.AttemptID).Updates(map[string]interface{}{
-				"last_error":    err.Error(),
-				"next_retry_at": time.Now().UTC().Add(15 * time.Second),
-			}).Error
-			continue
-		}
-		_ = db.Model(&model.CVMCancellation{}).Where("attempt_id = ?", job.AttemptID).Updates(map[string]interface{}{
-			"delivered": true, "last_error": "",
-		}).Error
+	if eng := s.getEngine(); eng != nil {
+		_, _ = eng.DeliverCVMCancellations(ctx, 100)
 	}
 }
 
-// Upgrade recovery only adopts the stored identity; it never fabricates a new
-// attempt for an execution which might still own a cloud instance.
+// Upgrade recovery adopts stored attempt identities without fabricating new attempts.
 func (s *TaskService) adoptLegacyExecutions(ctx context.Context) {
-	db := database.GetDB().WithContext(ctx)
+	db := s.getDB().WithContext(ctx)
 	var tasks []model.Task
-	// Rows created before the durable dispatcher did not have an outbox. The
-	// phase migration marks those rows as bootstrapping/running, so recovery
-	// must inspect those phases too. Only rows with no observed Squid callback
-	// are selected; once a callback advances LastCVMEventVersion, normal
-	// lifecycle handling owns the record.
 	recoveryPhases := []string{
 		"dispatching", "waiting_quota", "waiting_capacity",
 		"bootstrapping", "running", "archiving", "terminating", "terminal",
@@ -574,15 +397,6 @@ func (s *TaskService) adoptLegacyExecutions(ctx context.Context) {
 			dispatchPhase := cvmPhaseNeedsSubmission(phase) || cvmDispatchVMStatus(task.VMStatus)
 			needsSave := false
 
-			// A terminal task must fence the old attempt before a new start can
-			// reuse the task. Keep the exact attempt ID and ask Squid to reconcile
-			// it; never create a replacement cloud request during migration.
-			//
-			// A cancelled task receives FinishedAt only from Squid's terminal
-			// callback. Preserve that confirmation across restarts. Older rows can
-			// have LastCVMEventVersion=0 even though the terminal callback was
-			// applied; moving them back to terminating hides retry forever after
-			// the instance has already disappeared.
 			if legacyTerminal {
 				releaseConfirmed := phase == "terminal" ||
 					(task.Status == model.TaskStatusCancelled && task.FinishedAt != nil)
@@ -610,9 +424,6 @@ func (s *TaskService) adoptLegacyExecutions(ctx context.Context) {
 				}
 				needsSave = true
 			} else if dispatchPhase && phase != "dispatching" {
-				// Waiting phases were used by an early dispatcher. Normalize them
-				// to the durable dispatch phase so the repaired submission is sent
-				// exactly once.
 				task.ExecutionPhase = "dispatching"
 				needsSave = true
 			}
@@ -637,27 +448,13 @@ func (s *TaskService) adoptLegacyExecutions(ctx context.Context) {
 }
 
 func cvmTerminalTaskStatus(status model.TaskStatus) bool {
-	switch status {
-	case model.TaskStatusCompleted, model.TaskStatusPendingInterpretation, model.TaskStatusFailed, model.TaskStatusCancelled:
-		return true
-	default:
-		return false
-	}
+	return octtask.CVMTerminalTaskStatus(status)
 }
 
 func cvmDispatchVMStatus(status string) bool {
-	switch strings.ToUpper(strings.TrimSpace(status)) {
-	case "DISPATCHING", "WAITING_QUOTA", "WAITING_CAPACITY":
-		return true
-	default:
-		return false
-	}
+	return octtask.CVMDispatchVMStatus(status)
 }
 
-// ensureLegacyExecutionOutbox recreates a missing event without saving the
-// task. This matters for bootstrapping/running legacy rows: incrementing their
-// version on every restart would manufacture a new event each time and could
-// make an old worker appear newer than a cancellation.
 func ensureLegacyExecutionOutbox(tx *gorm.DB, task *model.Task) error {
 	for _, kind := range model.ExecutionOutboxEvents(task) {
 		outbox, err := model.NewExecutionOutbox(task, kind)

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	octretention "github.com/SchemaBio/Octopus/pkg/retention"
 	"github.com/SchemaBio/YiJian/server/internal/assistance"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/retention"
 	"github.com/google/uuid"
@@ -21,13 +21,22 @@ import (
 )
 
 type RetentionService struct {
-	cfg   *config.Config
-	tasks *TaskService
-	AI    *assistance.Service
+	db *gorm.DB
+	cfg     *config.Config
+	tasks   *TaskService
+	AI      *assistance.Service
+	Tracker *octretention.Tracker
 }
 
 func NewRetentionService(cfg *config.Config, tasks *TaskService) *RetentionService {
-	return &RetentionService{cfg: cfg, tasks: tasks}
+	return &RetentionService{cfg: cfg, tasks: tasks, Tracker: retention.Tracker()}
+}
+
+func (s *RetentionService) tracker() *octretention.Tracker {
+	if s != nil && s.Tracker != nil {
+		return s.Tracker
+	}
+	return retention.Tracker()
 }
 
 func (s *RetentionService) Start(ctx context.Context) {
@@ -44,7 +53,7 @@ func (s *RetentionService) Start(ctx context.Context) {
 			}
 			if s.cfg.RetentionCleanupEnabled || s.cfg.ExampleDataCleanupEnabled {
 				var jobs []model.RetentionJob
-				query := database.DB.WithContext(cycle).Where("(next_retry_at IS NULL OR next_retry_at<=?) AND (lease_until IS NULL OR lease_until<=?)", time.Now(), time.Now())
+				query := s.getDB().WithContext(cycle).Where("(next_retry_at IS NULL OR next_retry_at<=?) AND (lease_until IS NULL OR lease_until<=?)", time.Now(), time.Now())
 				if !s.cfg.RetentionCleanupEnabled {
 					query = query.Where("(kind='task' AND EXISTS (SELECT 1 FROM example_data_grants g JOIN tasks r ON r.uuid=g.task_uuid AND r.external_org_id=g.org_id AND r.execution_attempt_id=g.attempt_uuid AND r.origin='example' AND r.created_by=g.user_id WHERE g.task_uuid=retention_jobs.resource_id AND g.org_id=retention_jobs.org_id)) OR (kind='sample' AND EXISTS (SELECT 1 FROM example_data_grants g JOIN samples r ON r.uuid=g.sample_uuid AND r.external_org_id=g.org_id AND r.origin='example' AND r.created_by=g.user_id WHERE g.sample_uuid=retention_jobs.resource_id AND g.org_id=retention_jobs.org_id))")
 				}
@@ -70,7 +79,7 @@ func (s *RetentionService) Start(ctx context.Context) {
 }
 
 func (s *RetentionService) Scan(ctx context.Context, now time.Time) error {
-	db := database.DB.WithContext(ctx).Unscoped().Session(&gorm.Session{})
+	db := s.getDB().WithContext(ctx).Unscoped().Session(&gorm.Session{})
 	// INSERT SELECT avoids loading every old task into memory; jobs are durable.
 	for _, item := range [][2]string{{"tasks", "task"}, {"samples", "sample"}} {
 		statement := fmt.Sprintf(`INSERT INTO retention_jobs(id,kind,resource_id,org_id,due_at,attempts,lease_id,last_error) SELECT '%s:'||uuid,'%s',uuid,external_org_id,expires_at,0,'','' FROM %s WHERE expires_at<=? ON CONFLICT(id) DO NOTHING`, item[1], item[1], item[0])
@@ -85,7 +94,7 @@ func (s *RetentionService) Execute(ctx context.Context, id string) error {
 	if !s.cfg.IsSaaS() || (!s.cfg.RetentionCleanupEnabled && !s.cfg.ExampleDataCleanupEnabled) {
 		return fmt.Errorf("physical cleanup disabled")
 	}
-	db := database.DB.WithContext(ctx).Unscoped().Session(&gorm.Session{})
+	db := s.getDB().WithContext(ctx).Unscoped().Session(&gorm.Session{})
 	if !s.cfg.RetentionCleanupEnabled {
 		var candidate model.RetentionJob
 		if err := db.First(&candidate, "id=?", id).Error; err != nil {
@@ -125,7 +134,7 @@ func (s *RetentionService) Execute(ctx context.Context, id string) error {
 		retry := time.Now().UTC().Add(time.Minute)
 		retryCtx, retryCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer retryCancel()
-		_ = database.DB.WithContext(retryCtx).Unscoped().Model(&model.RetentionJob{}).Where("id=? AND lease_id=?", id, lease).Updates(map[string]interface{}{"last_error": "DESTRUCTION_PENDING", "next_retry_at": retry, "lease_until": nil, "lease_id": ""}).Error
+		_ = s.getDB().WithContext(retryCtx).Unscoped().Model(&model.RetentionJob{}).Where("id=? AND lease_id=?", id, lease).Updates(map[string]interface{}{"last_error": "DESTRUCTION_PENDING", "next_retry_at": retry, "lease_until": nil, "lease_id": ""}).Error
 		return err
 	}
 	return db.Where("id=? AND lease_id=?", id, lease).Delete(&model.RetentionJob{}).Error
@@ -151,7 +160,7 @@ func (s *RetentionService) destroyTaskForReset(ctx context.Context, db *gorm.DB,
 	if err != nil {
 		return err
 	}
-	if err := retention.Stop(ctx, task.UUID); err != nil {
+	if err := s.tracker().Stop(ctx, task.UUID); err != nil {
 		return err
 	}
 	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid=? AND external_org_id=?", task.UUID, task.ExternalOrgID).First(&task).Error; err != nil {
@@ -177,14 +186,7 @@ func (s *RetentionService) destroyTaskForReset(ctx context.Context, db *gorm.DB,
 	if err != nil || status < 200 || status >= 300 || !prepared.Ready {
 		return fmt.Errorf("execution destruction not confirmed")
 	}
-	s.tasks.mu.Lock()
-	if cmd, ok := s.tasks.running[task.UUID]; ok {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		delete(s.tasks.running, task.UUID)
-	}
-	s.tasks.mu.Unlock()
+	s.tasks.KillLocalProcess(task.UUID)
 	storage, err := newS3Storage(ctx, s.cfg.Storage)
 	if err != nil {
 		return err
@@ -528,4 +530,16 @@ func (s *RetentionService) removeDatasetCache(dataset *model.ResultDataset) erro
 		}
 	}
 	return nil
+}
+
+func (s *RetentionService) WithDB(db *gorm.DB) *RetentionService {
+	s.db = db
+	return s
+}
+
+func (s *RetentionService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

@@ -19,8 +19,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/resultengine"
 	"github.com/google/uuid"
@@ -87,7 +85,7 @@ func (s *ResultService) QueryParquetTable(ctx context.Context, task *model.Task,
 		return nil, err
 	}
 	var overlays []model.ResultRowAdjustment
-	if err := database.DB.Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ?", tenant, task.UUID, attempt, table).Find(&overlays).Error; err != nil {
+	if err := s.getDB().Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ?", tenant, task.UUID, attempt, table).Find(&overlays).Error; err != nil {
 		return nil, err
 	}
 	wire := parquetQueryWireRequest{Table: table, FilePath: filepath.Join(s.cfg.ResultQuery.CacheDir, dataset.ID+"-"+dataset.ObjectSHA256+".parquet"), DatasetID: dataset.ID, ObjectHash: dataset.ObjectSHA256, SampleColumnRoles: dataset.SampleColumnRoles, RowCount: dataset.Rows, Offset: maxInt64(0, query.Offset), Limit: maxInt64(1, minInt64(200, query.Limit)), Search: query.Search, Sort: query.Sort, Direction: query.Direction, Filters: query.Filters, Overlays: make([]parquetOverlayWire, 0, len(overlays))}
@@ -116,7 +114,7 @@ func (s *ResultService) QueryParquetTable(ctx context.Context, task *model.Task,
 	dataset.Rows = result.RowCount
 	fieldsJSON, _ := json.Marshal(result.Columns)
 	dataset.FieldsJSON = string(fieldsJSON)
-	if err := database.DB.WithContext(ctx).Model(&model.ResultDataset{}).
+	if err := s.getDB().WithContext(ctx).Model(&model.ResultDataset{}).
 		Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ?", dataset.TenantID, dataset.TaskUUID, dataset.ExecutionAttemptID, table).
 		Updates(map[string]interface{}{"rows": dataset.Rows, "fields_json": dataset.FieldsJSON}).Error; err != nil {
 		return nil, fmt.Errorf("failed to store Parquet schema metadata")
@@ -150,7 +148,7 @@ func (s *ResultService) ensureParquetDataset(ctx context.Context, task *model.Ta
 	datasetID := hex.EncodeToString(identity[:])
 	cachePath := filepath.Join(cacheDir, currentCacheName(datasetID, ""))
 	var current model.ResultDataset
-	lookupErr := database.DB.WithContext(ctx).Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ?", tenant, task.UUID, attempt, table).First(&current).Error
+	lookupErr := s.getDB().WithContext(ctx).Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ?", tenant, task.UUID, attempt, table).First(&current).Error
 	if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
 		return nil, lookupErr
 	}
@@ -204,7 +202,7 @@ func (s *ResultService) ensureParquetDataset(ctx context.Context, task *model.Ta
 				}
 				current.ExpectedRows = expected
 				if expected != nil {
-					if err := database.DB.WithContext(ctx).Model(&model.ResultDataset{}).Where("id=? AND data_version=?", current.ID, current.DataVersion).Update("expected_rows", expected).Error; err != nil {
+					if err := s.getDB().WithContext(ctx).Model(&model.ResultDataset{}).Where("id=? AND data_version=?", current.ID, current.DataVersion).Update("expected_rows", expected).Error; err != nil {
 						return nil, err
 					}
 				}
@@ -262,7 +260,7 @@ func (s *ResultService) ensureParquetDataset(ctx context.Context, task *model.Ta
 	fieldsJSON, _ := json.Marshal([]string{})
 	dataVersion := objectHash
 	item := model.ResultDataset{ID: datasetID, TenantID: tenant, TaskUUID: task.UUID, ExecutionAttemptID: attempt, Table: table, ObjectKey: candidates[0].Key, ObjectSHA256: objectHash, ManifestVersion: manifestVersion, SourceSize: candidates[0].Size, SourceLastModified: candidates[0].LastModified, FieldsJSON: string(fieldsJSON), ExpectedRows: expectedRows, Rows: 0, DataVersion: dataVersion, CreatedAt: time.Now().UTC()}
-	if err := database.DB.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "task_uuid"}, {Name: "execution_attempt_id"}, {Name: "table"}}, DoUpdates: clause.AssignmentColumns([]string{"object_key", "object_sha256", "manifest_version", "source_size", "source_last_modified", "fields_json", "expected_rows", "rows", "data_version", "automatic_assessment_profile", "automatic_assessment_ready", "created_at"})}).Create(&item).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "task_uuid"}, {Name: "execution_attempt_id"}, {Name: "table"}}, DoUpdates: clause.AssignmentColumns([]string{"object_key", "object_sha256", "manifest_version", "source_size", "source_last_modified", "fields_json", "expected_rows", "rows", "data_version", "automatic_assessment_profile", "automatic_assessment_ready", "created_at"})}).Create(&item).Error; err != nil {
 		os.Remove(cachePath)
 		return nil, err
 	}
@@ -316,7 +314,7 @@ func (s *ResultService) ensureAutomaticAssessments(ctx context.Context, task *mo
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 64*1024), 1<<20)
 	tenant = model.TenantIDForTask(task)
-	err = database.DB.WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
 		var current model.ResultDataset
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=?", tenant, task.UUID, attempt, table).First(&current).Error; err != nil {
 			return err
@@ -386,7 +384,7 @@ func applyStoredAutomaticAssessments(ctx context.Context, task *model.Task, data
 		return nil
 	}
 	var assessments []model.ResultRowAutomaticAssessment
-	if err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND profile_version=? AND row_id IN ?", dataset.TenantID, task.UUID, dataset.ExecutionAttemptID, "snv-indel", automaticACMGProfile, ids).Find(&assessments).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND profile_version=? AND row_id IN ?", dataset.TenantID, task.UUID, dataset.ExecutionAttemptID, "snv-indel", automaticACMGProfile, ids).Find(&assessments).Error; err != nil {
 		return fmt.Errorf("failed to load automatic ACMG assessments")
 	}
 	byID := make(map[string]map[string]interface{}, len(assessments))
@@ -719,7 +717,7 @@ func (s *ResultService) ExportParquetTable(ctx context.Context, task *model.Task
 		return nil, ErrAdjustmentConflict
 	}
 	var overlays []model.ResultRowAdjustment
-	if err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table).Find(&overlays).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table).Find(&overlays).Error; err != nil {
 		return nil, err
 	}
 	wire := parquetQueryWireRequest{Table: table, FilePath: filepath.Join(s.cfg.ResultQuery.CacheDir, currentCacheName(dataset.ID, dataset.ObjectSHA256)), DatasetID: dataset.ID, ObjectHash: dataset.ObjectSHA256, SampleColumnRoles: dataset.SampleColumnRoles, Search: query.Search, Sort: query.Sort, Direction: query.Direction, Filters: query.Filters}

@@ -8,7 +8,6 @@ import (
 	octretention "github.com/SchemaBio/Octopus/pkg/retention"
 	octstorage "github.com/SchemaBio/Octopus/pkg/storage"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
@@ -25,7 +24,7 @@ type s3Storage struct {
 
 func newS3Storage(ctx context.Context, cfg config.StorageConfig) (*s3Storage, error) {
 	var guard octstorage.RetentionGuard
-	if db := database.GetDB(); db != nil {
+	if db := resolveDB(nil); db != nil {
 		guard = octretention.NewGORMStorageGuard(db)
 	}
 	inner, err := octstorage.NewS3Client(ctx, cfg, guard)
@@ -45,7 +44,7 @@ func (s *s3Storage) withTaskWrite(ctx context.Context, key string, write func() 
 	if !s.taskRetention {
 		return write()
 	}
-	return octretention.NewGORMStorageGuard(database.GetDB()).WithWriteLock(ctx, key, write)
+	return octretention.NewGORMStorageGuard(resolveDB(nil)).WithWriteLock(ctx, key, write)
 }
 
 func capRetentionTTL(now time.Time, ttl time.Duration, deadline time.Time) (time.Duration, error) {

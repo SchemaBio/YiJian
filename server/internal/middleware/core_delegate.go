@@ -6,6 +6,7 @@ import (
 
 	octmw "github.com/SchemaBio/Octopus/pkg/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/config"
+	"github.com/SchemaBio/YiJian/server/internal/retention"
 	"github.com/gin-gonic/gin"
 )
 
@@ -26,5 +27,5 @@ func TimeoutExceptLongRunning(next http.Handler, d time.Duration) http.Handler {
 }
 func SkipRequestTimeout(path string) bool { return octmw.SkipRequestTimeout(path) }
 func ResearchPolicy(cfg *config.Config) gin.HandlerFunc {
-	return octmw.ResearchPolicy(cfg, nil)
+	return octmw.ResearchPolicy(cfg, retention.Tracker())
 }

@@ -13,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -86,7 +84,7 @@ func (s *ResultService) snapshotScope(task *model.Task, locus string) (string, s
 
 func (s *ResultService) findIGVSnapshot(ctx context.Context, task *model.Task, reference, locus string) (*model.IGVSnapshot, error) {
 	var row model.IGVSnapshot
-	err := database.GetDB().WithContext(ctx).Where("identity = ? AND tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ?", snapshotIdentity(task, reference, locus), model.TenantIDForTask(task), task.UUID, executionAttempt(task)).First(&row).Error
+	err := s.getDB().WithContext(ctx).Where("identity = ? AND tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ?", snapshotIdentity(task, reference, locus), model.TenantIDForTask(task), task.UUID, executionAttempt(task)).First(&row).Error
 	return &row, err
 }
 
@@ -155,7 +153,7 @@ func (s *ResultService) SaveIGVSnapshot(ctx context.Context, task *model.Task, l
 	if err := archive.storage.put(ctx, row.ObjectKey, "image/png", data); err != nil {
 		return nil, err
 	}
-	result := database.GetDB().WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	result := s.getDB().WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 	if result.Error != nil || result.RowsAffected == 0 {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

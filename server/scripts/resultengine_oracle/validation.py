@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(root/'parquet-query'))
+sys.path.insert(0,str(root/'legacy/parquet-query'))
 import svcv4
 
 requests=[]

@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm/clause"
 )
@@ -32,7 +30,7 @@ func (s *ResultService) MigrateLegacyResultAdjustments(ctx context.Context, task
 		return nil, fmt.Errorf("invalid table")
 	}
 	slice := reflect.New(reflect.SliceOf(reflect.TypeOf(sample)))
-	query := database.DB.WithContext(ctx).Where("task_id=? AND tenant_id=? AND (execution_attempt_id=? OR execution_attempt_id='')", task.UUID, model.TenantIDForTask(task), executionAttempt(task))
+	query := s.getDB().WithContext(ctx).Where("task_id=? AND tenant_id=? AND (execution_attempt_id=? OR execution_attempt_id='')", task.UUID, model.TenantIDForTask(task), executionAttempt(task))
 	// CNV assessments may exist even when neither review marker is set.
 	if table != "cnv-segment" && table != "cnv-exon" {
 		query = query.Where("reviewed=true OR focused=true")
@@ -42,7 +40,7 @@ func (s *ResultService) MigrateLegacyResultAdjustments(ctx context.Context, task
 	}
 	var assessments []model.CNVAssessment
 	if table == "cnv-segment" || table == "cnv-exon" {
-		if err := database.DB.WithContext(ctx).Where("task_id=? AND tenant_id=? AND execution_attempt_id=? AND variant_type=?", task.UUID, model.TenantIDForTask(task), executionAttempt(task), table).Find(&assessments).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Where("task_id=? AND tenant_id=? AND execution_attempt_id=? AND variant_type=?", task.UUID, model.TenantIDForTask(task), executionAttempt(task), table).Find(&assessments).Error; err != nil {
 			return nil, err
 		}
 	}
@@ -68,7 +66,7 @@ func (s *ResultService) MigrateLegacyResultAdjustments(ctx context.Context, task
 		summary.Checked++
 		mapping := model.ResultLegacyRowMapping{TenantID: model.TenantIDForTask(task), TaskUUID: task.UUID, ExecutionAttemptID: executionAttempt(task), Table: table, LegacyID: legacyID, Status: "pending", Reason: "identity not proven", UpdatedAt: time.Now().UTC()}
 		var prior model.ResultLegacyRowMapping
-		if database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND legacy_id=?", mapping.TenantID, mapping.TaskUUID, mapping.ExecutionAttemptID, table, legacyID).First(&prior).Error == nil && prior.Status == "migrated" {
+		if s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND legacy_id=?", mapping.TenantID, mapping.TaskUUID, mapping.ExecutionAttemptID, table, legacyID).First(&prior).Error == nil && prior.Status == "migrated" {
 			summary.Preserved++
 			continue
 		}
@@ -148,7 +146,7 @@ func (s *ResultService) MigrateLegacyResultAdjustments(ctx context.Context, task
 			summary.Pending++
 		}
 		if execute {
-			if err := database.DB.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&mapping).Error; err != nil {
+			if err := s.getDB().WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&mapping).Error; err != nil {
 				return nil, err
 			}
 		}

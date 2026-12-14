@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -26,7 +25,7 @@ func RecordDownloadSyncAction(ctx context.Context, actor uint, success bool) err
 	if success {
 		action = "admin_sync"
 	}
-	return protectionEvent(database.DB.WithContext(ctx), "", action, actor, "")
+	return protectionEvent(resolveDB(nil).WithContext(ctx), "", action, actor, "")
 }
 
 type DownloadProtectionDetail struct {
@@ -38,7 +37,7 @@ type DownloadProtectionDetail struct {
 
 func DownloadProtectionDetailFor(ctx context.Context, id string) (DownloadProtectionDetail, error) {
 	d := DownloadProtectionDetail{Requests: []model.DownloadNetworkRequest{}, Events: []model.DownloadProtectionEvent{}, Issuances: []model.DownloadIssuance{}}
-	db := database.DB.WithContext(ctx)
+	db := resolveDB(nil).WithContext(ctx)
 	if err := db.First(&d.Grant, "id = ?", id).Error; err != nil {
 		return d, err
 	}
@@ -62,11 +61,11 @@ func (s *ResultDownloadService) ManageProtection(ctx context.Context, id, action
 	}
 	var snapshot model.ResultDownload
 	if action == "approve" {
-		if err := database.DB.WithContext(ctx).First(&snapshot, "id = ?", id).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).First(&snapshot, "id = ?", id).Error; err != nil {
 			return err
 		}
 		var task model.Task
-		if err := database.DB.WithContext(ctx).First(&task, "uuid = ?", snapshot.TaskUUID).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).First(&task, "uuid = ?", snapshot.TaskUUID).Error; err != nil {
 			return err
 		}
 		if task.ExecutionAttemptID != snapshot.AttemptID {
@@ -88,7 +87,7 @@ func (s *ResultDownloadService) ManageProtection(ctx context.Context, id, action
 			return err
 		}
 	}
-	return database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var q model.ResultDownload
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&q, "id = ?", id).Error; err != nil {
 			return err

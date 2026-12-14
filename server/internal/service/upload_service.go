@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/pathsafe"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
@@ -24,6 +23,7 @@ import (
 )
 
 type UploadService struct {
+	db *gorm.DB
 	cfg       *config.Config
 	jobRepo   *repository.UploadJobRepository
 	fileRepo  *repository.UploadFileRepository
@@ -257,7 +257,7 @@ func (s *UploadService) CreateJob(ctx context.Context, userID uint, orgID string
 		}
 		prepared = append(prepared, preparedUploadMetadata{file: uploadFile, asset: asset})
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return nil, nil, nil, fmt.Errorf("database is not initialized")
 	}
@@ -415,7 +415,7 @@ func (s *UploadService) SaveLocalFile(ctx context.Context, actor model.OverlayAc
 	if err != nil {
 		return nil, err
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		_ = os.Remove(filePath)
 		return nil, fmt.Errorf("database is not initialized")
@@ -501,7 +501,7 @@ func (s *UploadService) CompleteS3File(ctx context.Context, actor model.OverlayA
 	if job.FileType == model.UploadFileTypeBed && size > maxBEDUploadBytes {
 		return nil, fmt.Errorf("BED file exceeds maximum size of 20 MB")
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return nil, fmt.Errorf("database is not initialized")
 	}
@@ -538,7 +538,7 @@ func (s *UploadService) StartUploadFile(ctx context.Context, actor model.Overlay
 	if file.Status == model.FileStatusDeleted || file.Status == model.FileStatusDeleting {
 		return nil, fmt.Errorf("upload file was deleted")
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return nil, fmt.Errorf("database is not initialized")
 	}
@@ -721,7 +721,7 @@ func (s *UploadService) InitMultipart(ctx context.Context, actor model.OverlayAc
 		return nil, fmt.Errorf("multipart upload is only required for files at least 64 MiB")
 	}
 	partSize := model.MultipartPartSizeBytes
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return nil, fmt.Errorf("database is not initialized")
 	}
@@ -794,7 +794,7 @@ func (s *UploadService) InitMultipart(ctx context.Context, actor model.OverlayAc
 
 func (s *UploadService) multipartInitResponse(ctx context.Context, session *model.UploadMultipartSession) *model.MultipartInitResponse {
 	response := &model.MultipartInitResponse{SessionID: session.UUID, FileID: session.FileUUID, PartSize: session.PartSize, TotalParts: multipartTotalParts(session.FileSize, session.PartSize), CompletedParts: []int{}}
-	if db := database.GetDB(); db != nil {
+	if db := s.getDB(); db != nil {
 		var parts []model.UploadMultipartPart
 		if db.WithContext(ctx).Where("session_uuid = ?", session.UUID).Order("part_number ASC").Find(&parts).Error == nil {
 			for _, part := range parts {
@@ -813,7 +813,7 @@ func (s *UploadService) PresignMultipartParts(ctx context.Context, actor model.O
 	if err := validateMultipartWritable(file, job); err != nil {
 		return nil, err
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return nil, fmt.Errorf("database is not initialized")
 	}
@@ -859,7 +859,7 @@ func (s *UploadService) RecordMultipartPart(ctx context.Context, actor model.Ove
 	if err := validateMultipartWritable(file, job); err != nil {
 		return err
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return fmt.Errorf("database is not initialized")
 	}
@@ -900,7 +900,7 @@ func (s *UploadService) CompleteMultipart(ctx context.Context, actor model.Overl
 	if err != nil {
 		return nil, err
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return nil, fmt.Errorf("database is not initialized")
 	}
@@ -1016,7 +1016,7 @@ func (s *UploadService) AbortMultipart(ctx context.Context, actor model.OverlayA
 	if err != nil {
 		return err
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return fmt.Errorf("database is not initialized")
 	}
@@ -1241,7 +1241,7 @@ func (s *UploadService) DeleteJob(ctx context.Context, actor model.OverlayActor,
 	if job.Status == model.UploadJobStatusDeleted {
 		return nil
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return fmt.Errorf("database is not initialized")
 	}
@@ -1405,7 +1405,19 @@ func scheduleUploadedBED(cfg *config.Config, f *model.UploadFile) {
 		return
 	}
 	var a model.DataAsset
-	if database.GetDB().Where("upload_file_id=?", f.ID).First(&a).Error == nil {
+	if resolveDB(nil).Where("upload_file_id=?", f.ID).First(&a).Error == nil {
 		scheduleBEDValidation(cfg, &a)
 	}
+}
+
+func (s *UploadService) WithDB(db *gorm.DB) *UploadService {
+	s.db = db
+	return s
+}
+
+func (s *UploadService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

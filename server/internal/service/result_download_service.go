@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -28,6 +27,7 @@ import (
 )
 
 type ResultDownloadService struct {
+	db *gorm.DB
 	cfg          *config.Config
 	overlay      *OverlayClient
 	signDownload func(context.Context, config.StorageConfig, string, string, time.Time) (string, error)
@@ -80,12 +80,12 @@ func (s *ResultDownloadService) reconcileAbandonedDownloads() {
 	defer timer.Stop()
 	for range timer.C {
 		var rows []model.ResultDownload
-		if database.DB.Where("link_expires_at < ? AND charged_at IS NULL AND refunded_at IS NULL", time.Now().Add(-5*time.Minute)).Limit(100).Find(&rows).Error != nil {
+		if s.getDB().Where("link_expires_at < ? AND charged_at IS NULL AND refunded_at IS NULL", time.Now().Add(-5*time.Minute)).Limit(100).Find(&rows).Error != nil {
 			continue
 		}
 		for _, row := range rows {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_ = database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			_ = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 				var locked model.ResultDownload
 				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, "id = ?", row.ID).Error; err != nil {
 					return err
@@ -108,13 +108,13 @@ func (s *ResultDownloadService) Active(ctx context.Context, task *model.Task, ac
 		return []model.ResultDownload{}, nil
 	}
 	rows := []model.ResultDownload{}
-	err := database.DB.WithContext(ctx).Where("task_uuid = ? AND attempt_id = ? AND user_id = ? AND org_id = ? AND link_expires_at > ? AND refunded_at IS NULL", task.UUID, task.ExecutionAttemptID, actor.UserID, actor.OrgID, time.Now()).Order("created_at DESC").Limit(10).Find(&rows).Error
+	err := s.getDB().WithContext(ctx).Where("task_uuid = ? AND attempt_id = ? AND user_id = ? AND org_id = ? AND link_expires_at > ? AND refunded_at IS NULL", task.UUID, task.ExecutionAttemptID, actor.UserID, actor.OrgID, time.Now()).Order("created_at DESC").Limit(10).Find(&rows).Error
 	if err == nil {
 		for i := range rows {
 			rows[i].FileID = downloadID(rows[i].ObjectKey)
 			if rows[i].ProtectionVersion > 0 {
 				var request model.DownloadNetworkRequest
-				e := database.DB.WithContext(ctx).Where("grant_id = ?", rows[i].ID).Order("created_at DESC").First(&request).Error
+				e := s.getDB().WithContext(ctx).Where("grant_id = ?", rows[i].ID).Order("created_at DESC").First(&request).Error
 				if e == nil {
 					rows[i].NetworkRequest = &request
 				} else if !errors.Is(e, gorm.ErrRecordNotFound) {
@@ -243,7 +243,7 @@ func (s *ResultDownloadService) Catalog(ctx context.Context, task *model.Task, p
 	if expired {
 		catalog.BAMStatus = "expired"
 		var cleanup model.BAMRetentionJob
-		if err := database.DB.WithContext(ctx).Where("task_uuid = ? AND org_id = ? AND attempt_id = ?", task.UUID, task.ExternalOrgID, task.ExecutionAttemptID).First(&cleanup).Error; err == nil {
+		if err := s.getDB().WithContext(ctx).Where("task_uuid = ? AND org_id = ? AND attempt_id = ?", task.UUID, task.ExternalOrgID, task.ExecutionAttemptID).First(&cleanup).Error; err == nil {
 			if cleanup.Status == "deleted" {
 				catalog.BAMStatus = "deleted"
 			} else if cleanup.Status == "retry" {
@@ -379,7 +379,7 @@ func (s *ResultDownloadService) Catalog(ctx context.Context, task *model.Task, p
 		return catalog, nil
 	}
 	var pkg model.RawResultPackage
-	if err := database.DB.Where("id = ?", downloadID(key)).First(&pkg).Error; err == nil {
+	if err := s.getDB().Where("id = ?", downloadID(key)).First(&pkg).Error; err == nil {
 		catalog.ZIPStatus = pkg.Status
 		catalog.ZIPError = pkg.Error
 	}
@@ -387,7 +387,7 @@ func (s *ResultDownloadService) Catalog(ctx context.Context, task *model.Task, p
 		return catalog, nil
 	}
 	claimed := false
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().Transaction(func(tx *gorm.DB) error {
 		row := model.RawResultPackage{ID: downloadID(key), TaskUUID: task.UUID, ObjectKey: key, Status: "pending"}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 			return err
@@ -543,7 +543,7 @@ func (s *ResultDownloadService) buildRawZIP(storage *s3Storage, key, prefix stri
 		state = "failed"
 		message = "原始结果打包失败，请重试；未扣除积分"
 	}
-	database.DB.Model(&model.RawResultPackage{}).Where("id = ?", downloadID(key)).Updates(map[string]interface{}{"status": state, "error": message, "updated_at": time.Now()})
+	s.getDB().Model(&model.RawResultPackage{}).Where("id = ?", downloadID(key)).Updates(map[string]interface{}{"status": state, "error": message, "updated_at": time.Now()})
 }
 
 func (s *ResultDownloadService) Quote(ctx context.Context, task *model.Task, actor model.OverlayActor, ip, kind, fileID string) (*model.ResultDownload, error) {
@@ -603,7 +603,7 @@ func (s *ResultDownloadService) Quote(ctx context.Context, task *model.Task, act
 // network retries for the same current object must share one billing key.
 func reuseOrCreateDownloadQuote(ctx context.Context, task *model.Task, quote *model.ResultDownload) (*model.ResultDownload, error) {
 	var selected model.ResultDownload
-	err := database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := resolveDB(nil).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var locked model.Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("uuid = ? AND external_org_id = ?", task.UUID, task.ExternalOrgID).First(&locked).Error; err != nil {
 			return err
@@ -649,7 +649,7 @@ func (s *ResultDownloadService) Issue(ctx context.Context, task *model.Task, act
 	// Commit the validity window before crossing the billing service boundary.
 	// If its response or the final DB commit is lost, retries retain the original
 	// deadline and ledger reference instead of extending the grant or recharging.
-	reserveErr := database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	reserveErr := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND task_uuid = ? AND attempt_id = ? AND user_id = ? AND org_id = ?", id, task.UUID, task.ExecutionAttemptID, actor.UserID, actor.OrgID).First(&quote).Error; err != nil {
 			return fmt.Errorf("下载申请不存在")
 		}
@@ -691,7 +691,7 @@ func (s *ResultDownloadService) Issue(ctx context.Context, task *model.Task, act
 		return nil, reserveErr
 	}
 	quote = model.ResultDownload{}
-	err = database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND task_uuid = ? AND attempt_id = ? AND user_id = ? AND org_id = ?", id, task.UUID, task.ExecutionAttemptID, actor.UserID, actor.OrgID).First(&quote).Error; err != nil {
 			return fmt.Errorf("下载申请不存在")
 		}
@@ -790,4 +790,16 @@ func vcfDownloadArchiveName(taskID, field string) (string, error) {
 		return "", fmt.Errorf("unsupported VCF download output")
 	}
 	return taskID + suffix, nil
+}
+
+func (s *ResultDownloadService) WithDB(db *gorm.DB) *ResultDownloadService {
+	s.db = db
+	return s
+}
+
+func (s *ResultDownloadService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

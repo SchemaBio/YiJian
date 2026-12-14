@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / 'parquet-query'), str(ROOT / 'parquet-query/vendor/svcv4/src'), str(ROOT / 'parquet-query/vendor/svcv4')]
+sys.path[:0] = [str(ROOT / 'legacy/parquet-query'), str(ROOT / 'legacy/parquet-query/vendor/svcv4/src'), str(ROOT / 'legacy/parquet-query/vendor/svcv4')]
 import pytest
 import svcv4
 import svcv4_model.scoring as scoring
@@ -67,7 +67,7 @@ def write(path, value):
 
 def main():
     capture = Capture()
-    status = pytest.main(['-q', str(ROOT / 'parquet-query/vendor/svcv4/tests')], plugins=[capture])
+    status = pytest.main(['-q', str(ROOT / 'legacy/parquet-query/vendor/svcv4/tests')], plugins=[capture])
     if status: raise SystemExit(status)
     cases = list(capture.cases.values())
     target = ROOT / 'internal/svcv4/testdata'

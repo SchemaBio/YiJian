@@ -1,23 +1,24 @@
 package middleware
 
 import (
+	"net/http"
+
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/gin-gonic/gin"
-	"net/http"
+	"gorm.io/gorm"
 )
 
 // Hold a shared transaction lock for the complete admitted write request.
 // Reset preparation drains these requests before the workspace fence is set,
 // including requests that have not reached their first database write yet.
-func withOrganizationResetGuard(c *gin.Context, cfg *config.Config) {
+func withOrganizationResetGuard(c *gin.Context, cfg *config.Config, injectedDB *gorm.DB) {
 	org := c.GetString("org_id")
 	if !cfg.IsSaaS() || org == "" || c.IsAborted() {
 		c.Next()
 		return
 	}
-	db := database.GetDB()
+	db := resolveDB(injectedDB)
 	if db == nil {
 		c.AbortWithStatusJSON(503, gin.H{"error": "organization unavailable"})
 		return

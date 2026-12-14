@@ -4,41 +4,40 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
 	"gorm.io/gorm"
 )
 
-// TaskStatus represents the status of a task
-type TaskStatus string
-
-const (
-	TaskStatusQueued                TaskStatus = "queued"
-	TaskStatusWaitingData           TaskStatus = "waiting_for_data"
-	TaskStatusRunning               TaskStatus = "running"
-	TaskStatusCompleted             TaskStatus = "completed"
-	TaskStatusFailed                TaskStatus = "failed"
-	TaskStatusCancelled             TaskStatus = "cancelled"
-	TaskStatusPendingInterpretation TaskStatus = "pending_interpretation"
+// TaskStatus, ResultImportStatus, and ExecutorType are aliased to Octopus pkg/coremodel.
+type (
+	TaskStatus         = coremodel.TaskStatus
+	ResultImportStatus = coremodel.ResultImportStatus
+	ExecutorType       = coremodel.ExecutorType
 )
 
-// ResultImportStatus tracks structured result import after archive completion.
-type ResultImportStatus string
-
 const (
-	ResultImportStatusPending ResultImportStatus = "pending"
-	ResultImportStatusRunning ResultImportStatus = "running"
-	ResultImportStatusSuccess ResultImportStatus = "success"
-	ResultImportStatusFailed  ResultImportStatus = "failed"
+	TaskStatusQueued                = coremodel.TaskStatusQueued
+	TaskStatusWaitingData           = coremodel.TaskStatusWaitingData
+	TaskStatusRunning               = coremodel.TaskStatusRunning
+	TaskStatusCompleted             = coremodel.TaskStatusCompleted
+	TaskStatusFailed                = coremodel.TaskStatusFailed
+	TaskStatusCancelled             = coremodel.TaskStatusCancelled
+	TaskStatusPendingInterpretation = coremodel.TaskStatusPendingInterpretation
 )
 
-// ExecutorType represents the execution environment
-type ExecutorType string
+const (
+	ResultImportStatusPending = coremodel.ResultImportStatusPending
+	ResultImportStatusRunning = coremodel.ResultImportStatusRunning
+	ResultImportStatusSuccess = coremodel.ResultImportStatusSuccess
+	ResultImportStatusFailed  = coremodel.ResultImportStatusFailed
+)
 
 const (
-	ExecutorLocal   ExecutorType = "local"    // miniwdl + local.cfg
-	ExecutorExample ExecutorType = "example"  // SaaS precomputed example; never scheduled
-	ExecutorSlurm   ExecutorType = "slurm"    // miniwdl-slurm + slurm.cfg
-	ExecutorLSF     ExecutorType = "lsf"      // miniwdl-lsf + lsf.cfg
-	ExecutorCVM     ExecutorType = "cvm_spot" // Squid-provisioned Tencent Cloud CVM
+	ExecutorLocal   = coremodel.ExecutorLocal   // miniwdl + local.cfg
+	ExecutorExample = coremodel.ExecutorExample // SaaS precomputed example; never scheduled
+	ExecutorSlurm   = coremodel.ExecutorSlurm   // miniwdl-slurm + slurm.cfg
+	ExecutorLSF     = coremodel.ExecutorLSF     // miniwdl-lsf + lsf.cfg
+	ExecutorCVM     = coremodel.ExecutorCVM     // Squid-provisioned Tencent Cloud CVM
 )
 
 // Task represents a workflow task
@@ -447,45 +446,13 @@ type TaskProgressResponse struct {
 	AgentLiveness           *AgentLiveness     `json:"agent_liveness,omitempty"`
 }
 
-type AnalysisStage struct {
-	Code    string `json:"code"`
-	Label   string `json:"label"`
-	Weight  int    `json:"weight"`
-	Percent int    `json:"percent"`
-	Status  string `json:"status"`
-}
-
-type AnalysisProgress struct {
-	Percent        int             `json:"percent"`
-	ProfileVersion string          `json:"profile_version"`
-	ActiveStages   []string        `json:"active_stages"`
-	Stages         []AnalysisStage `json:"stages"`
-}
-
-type Liveness struct {
-	State      string     `json:"state"`
-	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
-}
-
-type AgentLiveness struct {
-	State              string     `json:"state"`
-	LastCollectedAt    *time.Time `json:"last_collected_at,omitempty"`
-	LastProgressPushAt *time.Time `json:"last_progress_push_at,omitempty"`
-	CollectionStatus   string     `json:"collection_status,omitempty"`
-	ErrorCode          string     `json:"error_code,omitempty"`
-}
-
-// Template represents a WDL template
-type Template struct {
-	Name          string                 `json:"name"`
-	ShortName     string                 `json:"shortName,omitempty"`
-	Domain        string                 `json:"domain,omitempty"`
-	Workflow      string                 `json:"workflow,omitempty"`
-	Path          string                 `json:"path,omitempty"`
-	Description   string                 `json:"description"`
-	InputFields   []string               `json:"input_fields,omitempty"`
-	DefaultInputs map[string]interface{} `json:"default_inputs,omitempty"`
-}
+type (
+	AnalysisStage    = coremodel.AnalysisStage
+	AnalysisProgress = coremodel.AnalysisProgress
+	Liveness         = coremodel.Liveness
+	AgentLiveness    = coremodel.AgentLiveness
+	Template         = coremodel.Template
+)
 
 // ToResponse converts Task to TaskResponse
 func (t *Task) ToResponse() TaskResponse {

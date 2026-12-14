@@ -1,42 +1,21 @@
 package model
 
-import "time"
+import (
+	"time"
 
-type DataAssetSource string
-
-const (
-	DataAssetSourceUpload      DataAssetSource = "upload"
-	DataAssetSourceScanner     DataAssetSource = "scanner"
-	DataAssetSourceLocalImport DataAssetSource = "local_import"
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
 )
 
-// DataAsset is the organization-scoped identity for one stored data file.
-// StorageKey is deliberately omitted from all browser response models.
-type DataAsset struct {
-	LocalImportPairID         *string         `json:"-" gorm:"size:36;index"`
-	ValidationStatus          string          `json:"validation_status" gorm:"size:32;not null;default:'pending'"`
-	ValidationCode            string          `json:"validation_code" gorm:"size:80;not null;default:''"`
-	ValidationSHA256          string          `json:"-" gorm:"size:64;not null;default:''"`
-	ValidationReferenceSHA256 string          `json:"-" gorm:"size:64;not null;default:''"`
-	ValidatedAt               *time.Time      `json:"validated_at,omitempty"`
-	ID                        uint            `json:"-" gorm:"primaryKey"`
-	UUID                      string          `json:"id" gorm:"uniqueIndex;size:36;not null"`
-	ExternalOrgID             string          `json:"-" gorm:"size:100;index"`
-	CreatedBy                 uint            `json:"-" gorm:"index;not null"`
-	UploadFileID              *uint           `json:"-" gorm:"uniqueIndex"`
-	Provider                  UploadProvider  `json:"provider" gorm:"size:20;index;uniqueIndex:idx_data_assets_provider_key;not null"`
-	StorageKey                string          `json:"-" gorm:"size:1000;uniqueIndex:idx_data_assets_provider_key;not null"`
-	FileName                  string          `json:"file_name" gorm:"size:500;not null"`
-	InternalID                string          `json:"internal_id,omitempty" gorm:"size:100;index"`
-	FileSize                  int64           `json:"file_size" gorm:"default:0"`
-	ReadType                  ReadType        `json:"read_type" gorm:"size:20;index;not null"`
-	ReferenceGenome           string          `json:"reference_genome,omitempty" gorm:"size:20;index"`
-	Status                    FileStatus      `json:"status" gorm:"size:20;index;not null;default:pending"`
-	Source                    DataAssetSource `json:"source" gorm:"size:20;index;not null;default:upload"`
-	ExpiresAt                 *time.Time      `json:"expires_at,omitempty" gorm:"index;type:timestamptz"`
-	CreatedAt                 time.Time       `json:"created_at" gorm:"type:timestamptz"`
-	UpdatedAt                 time.Time       `json:"updated_at" gorm:"type:timestamptz"`
-}
+type DataAssetSource = coremodel.DataAssetSource
+
+const (
+	DataAssetSourceUpload      = coremodel.DataAssetSourceUpload
+	DataAssetSourceScanner     = coremodel.DataAssetSourceScanner
+	DataAssetSourceLocalImport = coremodel.DataAssetSourceLocalImport
+)
+
+// DataAsset is aliased to Octopus pkg/coremodel (single authoritative schema).
+type DataAsset = coremodel.DataAsset
 
 type DataAssetResponse struct {
 	ValidationStatus string          `json:"validation_status,omitempty"`
@@ -99,7 +78,7 @@ func DataAssetToResponse(asset *DataAsset) DataAssetResponse {
 	return response
 }
 
-func (DataAsset) TableName() string { return "data_assets" }
+
 
 // Each request registers one FASTQ pair for background validation, or a VCF.
 type LocalDataImportRequest struct {

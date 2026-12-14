@@ -3,7 +3,6 @@ package service
 import (
 	"fmt"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"log"
 )
@@ -11,7 +10,7 @@ import (
 // Mark each pre-existing sample once, including conflicts and intentional blanks.
 // Restarting the service must not recreate relationships a user later cleared.
 func BackfillSampleParents(cfg *config.Config) error {
-	db := database.GetDB()
+	db := resolveDB(nil)
 	var remaining int64
 	if err := db.Model(&model.Sample{}).Where("parents_migrated = ?", false).Count(&remaining).Error; err != nil {
 		return err

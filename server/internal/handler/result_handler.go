@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SchemaBio/YiJian/server/internal/assistance"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"io"
 	"net/http"
 	"strconv"
@@ -23,9 +22,15 @@ import (
 )
 
 type ResultHandler struct {
+	db        *gorm.DB
 	svc       *service.ResultService
 	taskRepo  *repository.TaskRepository
 	eventRepo *repository.VariantReviewEventRepository
+}
+
+func (h *ResultHandler) WithDB(db *gorm.DB) *ResultHandler {
+	h.db = db
+	return h
 }
 
 func (h *ResultHandler) GetSVCv4Schema(c *gin.Context) {
@@ -315,7 +320,7 @@ func (h *ResultHandler) SaveParquetRowAdjustment(c *gin.Context) {
 				}
 			}
 			if id != "" {
-				aiSvc := &assistance.Service{DB: database.DB, SaaS: h.svc.IsSaaS()}
+				aiSvc := &assistance.Service{DB: resolveDB(h.db), SaaS: h.svc.IsSaaS()}
 				if !aiSvc.CanSaveCalculatorResult(c.Request.Context(), model.TenantIDForTask(task), task.UUID, user, id, feature) {
 					ErrorBadRequest(c, "AI request does not belong to this user and task")
 					return

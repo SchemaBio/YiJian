@@ -161,6 +161,21 @@ type CVMDispatchRequest struct {
 	RequestedAt time.Time           `json:"requested_at"`
 }
 
+func (r CVMDispatchRequest) ToOctopus() octoverlay.CVMDispatchRequest {
+	prod := r.Product
+	if prod == "" {
+		prod = GermlineProduct
+	}
+	return octoverlay.CVMDispatchRequest{
+		Product:     prod,
+		Actor:       r.Actor,
+		Task:        r.Task.ToOctopus(),
+		AttemptID:   r.AttemptID,
+		Execution:   r.Execution,
+		RequestedAt: r.RequestedAt,
+	}
+}
+
 type CVMStateEvent struct {
 	Product             string     `json:"product,omitempty"`
 	EventID             string     `json:"event_id,omitempty"`

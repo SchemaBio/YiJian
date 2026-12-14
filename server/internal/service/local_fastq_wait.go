@@ -6,8 +6,6 @@ import (
 	"log"
 	"os"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -68,7 +66,7 @@ func (s *DataAssetService) StartLocalFASTQWait(ctx context.Context, interval tim
 }
 
 func (s *DataAssetService) checkLocalFASTQPairs(ctx context.Context, previous map[string]localFASTQObservation) map[string]localFASTQObservation {
-	db := database.GetDB().WithContext(ctx)
+	db := s.getDB().WithContext(ctx)
 	var pending []model.DataAsset
 	err := db.Where("provider = ? AND source = ? AND status = ? AND local_import_pair_id IS NOT NULL",
 		model.UploadProviderLocal, model.DataAssetSourceLocalImport, model.FileStatusPending).

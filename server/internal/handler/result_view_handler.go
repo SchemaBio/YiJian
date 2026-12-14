@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/gin-gonic/gin"
@@ -60,7 +59,7 @@ func (h *ResultHandler) ListPersonalViews(c *gin.Context) {
 		return
 	}
 	var rows = []model.ResultSavedView{}
-	if err := database.DB.WithContext(c.Request.Context()).Where("tenant_id=? AND task_uuid=? AND user_id=? AND \"table\"=?", model.TenantIDForTask(task), task.UUID, user, c.Param("table")).Order("updated_at DESC").Find(&rows).Error; err != nil {
+	if err := resolveDB(h.db).WithContext(c.Request.Context()).Where("tenant_id=? AND task_uuid=? AND user_id=? AND \"table\"=?", model.TenantIDForTask(task), task.UUID, user, c.Param("table")).Order("updated_at DESC").Find(&rows).Error; err != nil {
 		ErrorInternal(c, "saved view read failed")
 		return
 	}
@@ -92,7 +91,7 @@ func (h *ResultHandler) SavePersonalView(c *gin.Context) {
 	}
 	name := strings.TrimSpace(req.Name)
 	var saved model.ResultSavedView
-	err := database.DB.WithContext(c.Request.Context()).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
+	err := resolveDB(h.db).WithContext(c.Request.Context()).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
 		var current model.ResultSavedView
 		q := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND task_uuid=? AND user_id=? AND \"table\"=? AND name=?", model.TenantIDForTask(task), task.UUID, user, c.Param("table"), name)
 		err := q.First(&current).Error

@@ -1,12 +1,7 @@
 package model
 
-import "time"
+import "github.com/SchemaBio/Octopus/pkg/coremodel"
 
-// A receipt survives business-data deletion so replay cannot erase a new workspace.
-type OrganizationReset struct {
-	OrgID     string `gorm:"index;size:36;not null" json:"org_id"`
-	ID        string `gorm:"primaryKey;size:36" json:"id"`
-	State     string `gorm:"size:20;not null" json:"state"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
+// OrganizationReset is aliased to Octopus pkg/coremodel so every table has a
+// single authoritative GORM schema definition.
+type OrganizationReset = coremodel.OrganizationReset

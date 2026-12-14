@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -23,7 +22,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-type BAMRetentionService struct{ cfg *config.Config }
+type BAMRetentionService struct {
+	db *gorm.DB
+	cfg *config.Config 
+}
 type BAMRetentionObject struct {
 	Key  string `json:"key"`
 	Size int64  `json:"size_bytes"`
@@ -51,7 +53,7 @@ func bamRetentionDeadline(ctx context.Context, cfg *config.Config, task *model.T
 		return nil, fmt.Errorf("BAM retention identity missing")
 	}
 	var job model.BAMRetentionJob
-	err := database.DB.WithContext(ctx).Where("task_uuid = ? AND org_id = ? AND attempt_id = ?", task.UUID, task.ExternalOrgID, task.ExecutionAttemptID).First(&job).Error
+	err := resolveDB(nil).WithContext(ctx).Where("task_uuid = ? AND org_id = ? AND attempt_id = ?", task.UUID, task.ExternalOrgID, task.ExecutionAttemptID).First(&job).Error
 	if err == nil {
 		return earlierDeadline(&job.ExpiresAt, task.ExpiresAt), nil
 	}
@@ -79,7 +81,7 @@ func (s *BAMRetentionService) Start(ctx context.Context) {
 			}
 			if s.cfg.Storage.BAMCleanupEnabled {
 				var jobs []model.BAMRetentionJob
-				if database.DB.WithContext(cycle).Where("expires_at <= ? AND status NOT IN ? AND (next_retry_at IS NULL OR next_retry_at <= ?) AND (lease_until IS NULL OR lease_until < ?)", time.Now(), []string{"deleted", "no_bam"}, time.Now(), time.Now()).Order("expires_at,id").Limit(10).Find(&jobs).Error == nil {
+				if s.getDB().WithContext(cycle).Where("expires_at <= ? AND status NOT IN ? AND (next_retry_at IS NULL OR next_retry_at <= ?) AND (lease_until IS NULL OR lease_until < ?)", time.Now(), []string{"deleted", "no_bam"}, time.Now(), time.Now()).Order("expires_at,id").Limit(10).Find(&jobs).Error == nil {
 					for _, job := range jobs {
 						if cycle.Err() != nil {
 							break
@@ -102,7 +104,7 @@ func (s *BAMRetentionService) Start(ctx context.Context) {
 
 func (s *BAMRetentionService) backfill(ctx context.Context) error {
 	if s.cfg.IsSaaS() {
-		if err := database.DB.WithContext(ctx).Exec("UPDATE bam_retention_jobs j SET expires_at=t.expires_at FROM tasks t WHERE j.task_uuid=t.uuid AND j.org_id=t.external_org_id AND t.expires_at<j.expires_at").Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Exec("UPDATE bam_retention_jobs j SET expires_at=t.expires_at FROM tasks t WHERE j.task_uuid=t.uuid AND j.org_id=t.external_org_id AND t.expires_at<j.expires_at").Error; err != nil {
 			return err
 		}
 	}
@@ -116,14 +118,14 @@ func (s *BAMRetentionService) backfill(ctx context.Context) error {
 		if s.cfg.IsSaaS() {
 			executors = append(executors, model.ExecutorExample)
 		}
-		if err := database.DB.WithContext(ctx).Unscoped().Where("id > ? AND status = ? AND executor IN ? AND finished_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bam_retention_jobs j WHERE j.task_uuid=tasks.uuid AND j.org_id=tasks.external_org_id AND j.attempt_id=tasks.execution_attempt_id)", cursor, model.TaskStatusCompleted, executors).Order("id").Limit(100).Find(&tasks).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Unscoped().Where("id > ? AND status = ? AND executor IN ? AND finished_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bam_retention_jobs j WHERE j.task_uuid=tasks.uuid AND j.org_id=tasks.external_org_id AND j.attempt_id=tasks.execution_attempt_id)", cursor, model.TaskStatusCompleted, executors).Order("id").Limit(100).Find(&tasks).Error; err != nil {
 			return err
 		}
 		if len(tasks) == 0 {
 			return nil
 		}
 		for _, task := range tasks {
-			if err := repository.RegisterBAMRetention(database.DB.WithContext(ctx), &task, s.cfg.Storage.S3Bucket); err != nil {
+			if err := repository.RegisterBAMRetention(s.getDB().WithContext(ctx), &task, s.cfg.Storage.S3Bucket); err != nil {
 				return err
 			}
 		}
@@ -149,14 +151,14 @@ func (s *BAMRetentionService) head(ctx context.Context, storage *s3Storage, key 
 
 func (s *BAMRetentionService) prepare(ctx context.Context, job *model.BAMRetentionJob) ([]BAMRetentionObject, error) {
 	var resource model.Task
-	if err := database.DB.WithContext(ctx).Where("uuid=? AND external_org_id=?", job.TaskUUID, job.OrgID).First(&resource).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).Where("uuid=? AND external_org_id=?", job.TaskUUID, job.OrgID).First(&resource).Error; err != nil {
 		return nil, err
 	}
 	if resource.Origin == "example" {
 		if !s.cfg.ExampleDataCleanupEnabled {
 			return nil, fmt.Errorf("example cleanup disabled")
 		}
-		ok, err := exampleCleanupScope(database.DB.WithContext(ctx), "task", job.TaskUUID, job.OrgID)
+		ok, err := exampleCleanupScope(s.getDB().WithContext(ctx), "task", job.TaskUUID, job.OrgID)
 		if err != nil {
 			return nil, err
 		}
@@ -271,10 +273,10 @@ func (s *BAMRetentionService) Inspect(ctx context.Context, taskID, attempt strin
 		return nil, fmt.Errorf("seven-day BAM policy disabled")
 	}
 	var job model.BAMRetentionJob
-	err := database.DB.WithContext(ctx).Where("task_uuid = ? AND attempt_id = ?", taskID, attempt).First(&job).Error
+	err := s.getDB().WithContext(ctx).Where("task_uuid = ? AND attempt_id = ?", taskID, attempt).First(&job).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		var task model.Task
-		if err := database.DB.WithContext(ctx).Unscoped().Where("uuid = ? AND execution_attempt_id = ? AND status = ? AND executor = ?", taskID, attempt, model.TaskStatusCompleted, model.ExecutorCVM).First(&task).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Unscoped().Where("uuid = ? AND execution_attempt_id = ? AND status = ? AND executor = ?", taskID, attempt, model.TaskStatusCompleted, model.ExecutorCVM).First(&task).Error; err != nil {
 			return nil, fmt.Errorf("completed attempt unavailable")
 		}
 		if task.FinishedAt == nil {
@@ -299,7 +301,7 @@ func (s *BAMRetentionService) Execute(ctx context.Context, id string) error {
 	defer cancel()
 	lease := uuid.NewString()
 	var job model.BAMRetentionJob
-	err := database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("id = ?", id).First(&job).Error; err != nil {
 			return err
 		}
@@ -320,7 +322,7 @@ func (s *BAMRetentionService) Execute(ctx context.Context, id string) error {
 	plan, runErr := s.prepare(ctx, &job)
 	if runErr == nil {
 		// Commit exact targets BEFORE the first deletion, so a crash can resume partial cleanup.
-		saved := database.DB.WithContext(ctx).Model(&model.BAMRetentionJob{}).Where("id = ? AND lease_id = ?", job.ID, lease).Updates(map[string]interface{}{"manifest_key": job.ManifestKey, "manifest_sha256": job.ManifestSHA256, "plan_json": job.PlanJSON})
+		saved := s.getDB().WithContext(ctx).Model(&model.BAMRetentionJob{}).Where("id = ? AND lease_id = ?", job.ID, lease).Updates(map[string]interface{}{"manifest_key": job.ManifestKey, "manifest_sha256": job.ManifestSHA256, "plan_json": job.PlanJSON})
 		runErr = saved.Error
 		if runErr == nil && saved.RowsAffected != 1 {
 			runErr = fmt.Errorf("cleanup lease changed")
@@ -375,7 +377,7 @@ func (s *BAMRetentionService) Execute(ctx context.Context, id string) error {
 						runErr = fmt.Errorf("DELETE_NOT_CONFIRMED")
 						break
 					}
-					if database.DB.WithContext(ctx).Create(&model.BAMRetentionEvent{JobID: job.ID, Action: "object_absent_confirmed", ObjectKey: obj.Key}).Error != nil {
+					if s.getDB().WithContext(ctx).Create(&model.BAMRetentionEvent{JobID: job.ID, Action: "object_absent_confirmed", ObjectKey: obj.Key}).Error != nil {
 						runErr = fmt.Errorf("AUDIT_WRITE_FAILED")
 						break
 					}
@@ -406,7 +408,7 @@ func (s *BAMRetentionService) Execute(ctx context.Context, id string) error {
 			status = "no_bam"
 		}
 	}
-	finishErr := database.DB.WithContext(finalCtx).Transaction(func(tx *gorm.DB) error {
+	finishErr := s.getDB().WithContext(finalCtx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&model.BAMRetentionJob{}).Where("id = ? AND lease_id = ?", job.ID, lease).Updates(map[string]interface{}{"status": status, "error_code": code, "next_retry_at": retry, "deleted_at": deleted, "lease_until": nil, "lease_id": ""})
 		if result.Error != nil {
 			return result.Error
@@ -430,4 +432,16 @@ func earlierDeadline(a, b *time.Time) *time.Time {
 		return b
 	}
 	return a
+}
+
+func (s *BAMRetentionService) WithDB(db *gorm.DB) *BAMRetentionService {
+	s.db = db
+	return s
+}
+
+func (s *BAMRetentionService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

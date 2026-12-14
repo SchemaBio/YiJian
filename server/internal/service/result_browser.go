@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"net/url"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -72,7 +70,7 @@ func (s *ResultService) BrowserDataset(ctx context.Context, task *model.Task, ta
 		if _, err = s.QueryParquetTable(ctx, task, table, model.ParquetQueryRequest{Limit: 1}); err != nil {
 			return nil, err
 		}
-		if err = database.DB.WithContext(ctx).First(d, "id=?", d.ID).Error; err != nil {
+		if err = s.getDB().WithContext(ctx).First(d, "id=?", d.ID).Error; err != nil {
 			return nil, err
 		}
 	}
@@ -126,7 +124,7 @@ func (s *ResultService) BrowserAdjustments(ctx context.Context, task *model.Task
 		return nil, ErrAdjustmentConflict
 	}
 	result := &BrowserAdjustmentSnapshot{Items: []model.ResultRowAdjustment{}}
-	err := database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current model.Task
 		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("uuid=?", task.UUID).First(&current).Error; err != nil {
 			return err

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/google/uuid"
@@ -80,14 +79,14 @@ func (imp *Importer) ImportFromArchive(taskID string, archiveDir string) (*Impor
 		}
 	}
 
-	if database.GetDB() == nil {
+	if resolveDB(nil) == nil {
 		return nil, fmt.Errorf("database is not initialized")
 	}
 	// Keep the public task-ID entry point safe as well: callers must not be
 	// able to create unscoped rows by bypassing ImportFromTaskArchive.
 	if imp.tenantID == "" || imp.attemptID == "" {
 		var task model.Task
-		if err := database.GetDB().Where("uuid = ?", taskID).First(&task).Error; err != nil {
+		if err := resolveDB(nil).Where("uuid = ?", taskID).First(&task).Error; err != nil {
 			return nil, fmt.Errorf("task not found for result import: %w", err)
 		}
 		imp.task = &task
@@ -100,7 +99,7 @@ func (imp *Importer) ImportFromArchive(taskID string, archiveDir string) (*Impor
 	if imp.tenantID == "" || imp.attemptID == "" {
 		return nil, fmt.Errorf("result import requires a resolvable tenant and execution attempt")
 	}
-	tx := database.GetDB().WithContext(ctx).Begin()
+	tx := resolveDB(nil).WithContext(ctx).Begin()
 	if tx.Error != nil {
 		return nil, tx.Error
 	}

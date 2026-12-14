@@ -1,5 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
+# Optional named build context for building against an unreleased local or
+# branch checkout of SchemaBio/Octopus:
+#   docker build --build-context octopus=../../Octopus -f server/Dockerfile server
+# When omitted, the build uses the pinned github.com/SchemaBio/Octopus version in go.mod.
+FROM scratch AS octopus
+
 # ---- Stage 1: Build ----
 FROM golang:1.25-alpine3.22 AS builder
 
@@ -8,11 +14,17 @@ RUN --mount=type=bind,source=scripts/apk-install.sh,target=/tmp/apk-install.sh \
 
 WORKDIR /src
 
+COPY --from=octopus / /octopus/
 COPY go.mod go.sum ./
 # The pipe separator also falls back on proxy timeouts and HTTP 5xx responses.
 ARG GOPROXY="https://proxy.golang.org|https://mirrors.tencent.com/go/|direct"
 RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+    if [ -f /octopus/go.mod ]; then \
+      go mod edit -replace github.com/SchemaBio/Octopus=/octopus && \
+      go mod download; \
+    else \
+      go mod download; \
+    fi
 
 COPY cmd ./cmd
 COPY internal ./internal

@@ -7,11 +7,11 @@ import (
 	"strings"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/SchemaBio/YiJian/server/internal/service"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // mapExternalRole translates trusted-overlay role names (forwarded by Squid,
@@ -133,17 +133,21 @@ func bearerToken(header string) string {
 	return header
 }
 
-// JWTAuth middleware validates JWT token (from header or cookie)
+// JWTAuth middleware validates JWT token (from header or cookie).
 func JWTAuth(cfg *config.Config) gin.HandlerFunc {
+	return JWTAuthWithDB(cfg, nil)
+}
+
+// JWTAuthWithDB validates JWT tokens using an explicit *gorm.DB handle.
+func JWTAuthWithDB(cfg *config.Config, injectedDB *gorm.DB) gin.HandlerFunc {
 	jwtService := service.NewJWTService(cfg)
-	userRepo := repository.NewUserRepository()
 
 	return func(c *gin.Context) {
 		if applyExternalAuth(c, cfg) {
-			if !enforceBusinessPermissions(c, cfg) {
+			if !enforceBusinessPermissionsWithDB(c, cfg, injectedDB) {
 				return
 			}
-			withOrganizationResetGuard(c, cfg)
+			withOrganizationResetGuard(c, cfg, injectedDB)
 			return
 		}
 
@@ -185,7 +189,8 @@ func JWTAuth(cfg *config.Config) gin.HandlerFunc {
 		}
 
 		// Verify user still exists and is active (skip if DB unavailable)
-		if database.GetDB() != nil {
+		if db := resolveDB(injectedDB); db != nil {
+			userRepo := repository.NewUserRepositoryWithDB(db)
 			user, err := userRepo.FindByID(claims.UserID)
 			if err != nil || !claimsMatchUser(claims, user) {
 				c.JSON(http.StatusUnauthorized, gin.H{
@@ -202,17 +207,21 @@ func JWTAuth(cfg *config.Config) gin.HandlerFunc {
 		c.Set("email", claims.Email)
 		c.Set("role", claims.Role)
 
-		if !enforceBusinessPermissions(c, cfg) {
+		if !enforceBusinessPermissionsWithDB(c, cfg, injectedDB) {
 			return
 		}
 		c.Next()
 	}
 }
 
-// OptionalJWTAuth middleware that allows both authenticated and anonymous requests
+// OptionalJWTAuth middleware that allows both authenticated and anonymous requests.
 func OptionalJWTAuth(cfg *config.Config) gin.HandlerFunc {
+	return OptionalJWTAuthWithDB(cfg, nil)
+}
+
+// OptionalJWTAuthWithDB validates optional JWT tokens using an explicit *gorm.DB handle.
+func OptionalJWTAuthWithDB(cfg *config.Config, injectedDB *gorm.DB) gin.HandlerFunc {
 	jwtService := service.NewJWTService(cfg)
-	userRepo := repository.NewUserRepository()
 
 	return func(c *gin.Context) {
 		if applyExternalAuth(c, cfg) {
@@ -251,7 +260,8 @@ func OptionalJWTAuth(cfg *config.Config) gin.HandlerFunc {
 		}
 
 		// Verify user still exists and is active (skip if DB unavailable)
-		if database.GetDB() != nil {
+		if db := resolveDB(injectedDB); db != nil {
+			userRepo := repository.NewUserRepositoryWithDB(db)
 			user, err := userRepo.FindByID(claims.UserID)
 			if err != nil || !claimsMatchUser(claims, user) {
 				c.Next()

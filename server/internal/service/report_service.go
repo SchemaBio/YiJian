@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/google/uuid"
@@ -38,6 +37,7 @@ var (
 
 // ReportService handles report business logic
 type ReportService struct {
+	db *gorm.DB
 	cfg          *config.Config
 	repo         *repository.ReportRepository
 	templateRepo *repository.ReportTemplateRepository
@@ -622,7 +622,7 @@ func validateReportContract(value string) error {
 }
 func (s *ReportService) findTemplateName(name string, a model.OverlayActor) (*model.ReportTemplate, error) {
 	var t model.ReportTemplate
-	q := database.GetDB().Model(&model.ReportTemplate{})
+	q := s.getDB().Model(&model.ReportTemplate{})
 	if a.OrgID != "" {
 		q = q.Where("external_org_id=?", a.OrgID)
 	} else {
@@ -635,7 +635,7 @@ func (s *ReportService) findTemplateName(name string, a model.OverlayActor) (*mo
 	return &t, e
 }
 func (s *ReportService) saveTemplateRevision(t *model.ReportTemplate, old uint64) error {
-	res := database.GetDB().Model(&model.ReportTemplate{}).Where("id=? AND revision=?", t.ID, old).Select("name", "description", "api_endpoint", "api_key", "is_active", "contract_version", "revision").Updates(t)
+	res := s.getDB().Model(&model.ReportTemplate{}).Where("id=? AND revision=?", t.ID, old).Select("name", "description", "api_endpoint", "api_key", "is_active", "contract_version", "revision").Updates(t)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -643,4 +643,16 @@ func (s *ReportService) saveTemplateRevision(t *model.ReportTemplate, old uint64
 		return ErrResourceConflict
 	}
 	return nil
+}
+
+func (s *ReportService) WithDB(db *gorm.DB) *ReportService {
+	s.db = db
+	return s
+}
+
+func (s *ReportService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

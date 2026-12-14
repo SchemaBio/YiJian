@@ -12,8 +12,13 @@ type UserRepository struct {
 
 // NewUserRepository creates a new user repository
 func NewUserRepository() *UserRepository {
+	return NewUserRepositoryWithDB(nil)
+}
+
+// NewUserRepositoryWithDB creates a user repository bound to db.
+func NewUserRepositoryWithDB(db *gorm.DB) *UserRepository {
 	return &UserRepository{
-		Repository: NewRepository[model.User](),
+		Repository: NewRepositoryWithDB[model.User](db),
 	}
 }
 

@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -89,7 +87,7 @@ func (s *SampleService) enrichParents(samples []model.Sample) error {
 	if len(names) == 0 && len(ids) == 0 {
 		return nil
 	}
-	if database.GetDB() == nil {
+	if s.getDB() == nil {
 		return fmt.Errorf("database not initialized")
 	}
 	var candidates []model.Sample
@@ -118,7 +116,7 @@ func (s *SampleService) enrichParents(samples []model.Sample) error {
 			}
 		}
 	}
-	if err := database.GetDB().Where("internal_id IN ? OR uuid IN ?", names, ids).Where(strings.Join(scopes, " OR "), scopeArgs...).Find(&candidates).Error; err != nil {
+	if err := s.getDB().Where("internal_id IN ? OR uuid IN ?", names, ids).Where(strings.Join(scopes, " OR "), scopeArgs...).Find(&candidates).Error; err != nil {
 		return err
 	}
 	for i := range samples {
@@ -132,7 +130,7 @@ func (s *SampleService) enrichParents(samples []model.Sample) error {
 			*v.target = info
 			if parent != nil {
 				if *v.bound == "" {
-					result := database.GetDB().Model(&model.Sample{}).Where("id = ? AND "+v.role+"_sample_uuid = '' AND "+v.role+"_sample_internal_id = ?", child.ID, *v.raw).Update(v.role+"_sample_uuid", parent.UUID)
+					result := s.getDB().Model(&model.Sample{}).Where("id = ? AND "+v.role+"_sample_uuid = '' AND "+v.role+"_sample_internal_id = ?", child.ID, *v.raw).Update(v.role+"_sample_uuid", parent.UUID)
 					if result.Error != nil {
 						return result.Error
 					}
@@ -180,7 +178,7 @@ func (s *SampleService) applyParents(child *model.Sample, update model.SamplePar
 		}
 		if value != *v.raw && *v.bound != "" {
 			var parent model.Sample
-			err := s.parentScope(database.GetDB(), child).Where("uuid = ?", *v.bound).First(&parent).Error
+			err := s.parentScope(s.getDB(), child).Where("uuid = ?", *v.bound).First(&parent).Error
 			if err != nil && err != gorm.ErrRecordNotFound {
 				return err
 			}
@@ -205,7 +203,7 @@ func (s *SampleService) applyParents(child *model.Sample, update model.SamplePar
 	// Load the reachable ancestry in the child's scope. Resolve pending names too,
 	// so importing the last sample in a cycle cannot make that cycle valid.
 	var rows []model.Sample
-	if err := s.parentScope(database.GetDB(), child).Find(&rows).Error; err != nil {
+	if err := s.parentScope(s.getDB(), child).Find(&rows).Error; err != nil {
 		return err
 	}
 	replaced := false
@@ -269,7 +267,7 @@ func (s *SampleService) ResolveParents(childID, internalID, father, mother strin
 		}
 	}
 	var rows []model.Sample
-	if err := s.parentScope(database.GetDB(), child).Where("internal_id IN ? OR uuid IN ?", []string{father, mother}, []string{child.FatherSampleUUID, child.MotherSampleUUID}).Find(&rows).Error; err != nil {
+	if err := s.parentScope(s.getDB(), child).Where("internal_id IN ? OR uuid IN ?", []string{father, mother}, []string{child.FatherSampleUUID, child.MotherSampleUUID}).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	bound := func(requested, raw, id string) string {

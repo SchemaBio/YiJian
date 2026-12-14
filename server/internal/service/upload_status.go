@@ -2,8 +2,6 @@ package service
 
 import (
 	"errors"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -89,7 +87,7 @@ func reconcileUploadJobStatus(tx *gorm.DB, jobID uint) (model.UploadJobStatus, e
 }
 
 func reconcileUploadJobStatusInDB(jobID uint) error {
-	db := database.GetDB()
+	db := resolveDB(nil)
 	if db == nil {
 		return errors.New("database is not initialized")
 	}

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/service"
@@ -39,11 +38,17 @@ func (h *ResultDownloadHandler) RequestNetwork(c *gin.Context) {
 
 type DownloadProtectionHandler struct {
 	cfg *config.Config
+	db  *gorm.DB
 	svc *service.ResultDownloadService
 }
 
 func NewDownloadProtectionHandler(cfg *config.Config) *DownloadProtectionHandler {
 	return &DownloadProtectionHandler{cfg: cfg, svc: service.NewDownloadProtectionAdminService(cfg)}
+}
+
+func (h *DownloadProtectionHandler) WithDB(db *gorm.DB) *DownloadProtectionHandler {
+	h.db = db
+	return h
 }
 func (h *DownloadProtectionHandler) List(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -55,7 +60,7 @@ func (h *DownloadProtectionHandler) List(c *gin.Context) {
 		return
 	}
 	size := 50
-	db := database.DB.WithContext(c.Request.Context()).Model(&model.ResultDownload{}).Where("protection_version > 0")
+	db := resolveDB(h.db).WithContext(c.Request.Context()).Model(&model.ResultDownload{}).Where("protection_version > 0")
 	for _, filter := range []struct{ key, column string }{{"org_id", "org_id"}, {"user_id", "user_id"}, {"state", "issuance_state"}} {
 		if value := c.Query(filter.key); value != "" {
 			if len(value) > 100 {
@@ -95,7 +100,7 @@ func (h *DownloadProtectionHandler) List(c *gin.Context) {
 	}
 	if len(ids) > 0 {
 		var requests []model.DownloadNetworkRequest
-		if err := database.DB.WithContext(c.Request.Context()).Where("grant_id IN ?", ids).Order("created_at DESC").Find(&requests).Error; err != nil {
+		if err := resolveDB(h.db).WithContext(c.Request.Context()).Where("grant_id IN ?", ids).Order("created_at DESC").Find(&requests).Error; err != nil {
 			ErrorInternal(c, "download_list_unavailable")
 			return
 		}
@@ -117,7 +122,7 @@ func (h *DownloadProtectionHandler) List(c *gin.Context) {
 		items = append(items, map[string]interface{}{"grant": q, "org_id": q.OrgID, "user_id": q.UserID, "task_id": q.TaskUUID})
 	}
 	var health model.DownloadUsageSync
-	err := database.DB.WithContext(c.Request.Context()).First(&health, "id = ?", "cos").Error
+	err := resolveDB(h.db).WithContext(c.Request.Context()).First(&health, "id = ?", "cos").Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		ErrorInternal(c, "download_usage_unavailable")
 		return

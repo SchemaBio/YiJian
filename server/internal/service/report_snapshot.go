@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/resultengine"
 	"github.com/google/uuid"
@@ -89,7 +88,7 @@ func (s *ReportService) prepareReportSnapshot(ctx context.Context, task *model.T
 		return "", "", ErrResultPackageNotReady
 	}
 	snapshot := reportSnapshot{Contract: "report-snapshot-v2", TaskUUID: task.UUID, AttemptID: task.ExecutionAttemptID, Pipeline: task.Pipeline, PipelineVersion: task.PipelineVersion, Reference: resultContext.Reference, Members: resultContext.Members, QC: resultContext.QC, Datasets: []reportDatasetVersion{}, Focused: []reportSnapshotRow{}}
-	e = database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	e = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current model.Task
 		if e := tx.Where("uuid=? AND execution_attempt_id=?", task.UUID, task.ExecutionAttemptID).First(&current).Error; e != nil {
 			return ErrResourceConflict
@@ -218,7 +217,7 @@ func (s *ReportService) GenerateScopedReportDownload(ctx context.Context, a mode
 	}
 	tenant := model.TenantIDForTask(task)
 	var saved model.ReportGeneration
-	e = database.GetDB().WithContext(ctx).Where("tenant_id=? AND client_request_id=?", tenant, req.ClientRequestID).First(&saved).Error
+	e = s.getDB().WithContext(ctx).Where("tenant_id=? AND client_request_id=?", tenant, req.ClientRequestID).First(&saved).Error
 	if e == nil {
 		if saved.TaskUUID != task.UUID || saved.AttemptID != task.ExecutionAttemptID || saved.TemplateID != tmpl.ID {
 			return nil, ErrResourceConflict
@@ -244,14 +243,14 @@ func (s *ReportService) GenerateScopedReportDownload(ctx context.Context, a mode
 			return nil, e
 		}
 		saved = model.ReportGeneration{ID: uuid.NewString(), TenantID: tenant, TaskUUID: task.UUID, AttemptID: task.ExecutionAttemptID, ClientRequestID: req.ClientRequestID, TemplateID: tmpl.ID, ServiceRevision: tmpl.Revision, ContractVersion: tmpl.ContractVersion, SnapshotSHA256: hash, SnapshotJSON: raw, State: "pending", CreatedBy: a.UserID}
-		if e = database.GetDB().Create(&saved).Error; e != nil {
+		if e = s.getDB().Create(&saved).Error; e != nil {
 			return nil, ErrResourceConflict
 		}
 	}
 	if e := validateReportACMGContract(saved.SnapshotJSON, saved.ContractVersion); e != nil {
 		return nil, e
 	}
-	claim := database.GetDB().Model(&model.ReportGeneration{}).Where("id=? AND state IN ?", saved.ID, []string{"pending", "failed"}).Updates(map[string]interface{}{"state": "generating", "error_code": ""})
+	claim := s.getDB().Model(&model.ReportGeneration{}).Where("id=? AND state IN ?", saved.ID, []string{"pending", "failed"}).Updates(map[string]interface{}{"state": "generating", "error_code": ""})
 	if claim.Error != nil {
 		return nil, claim.Error
 	}
@@ -267,26 +266,26 @@ func (s *ReportService) GenerateScopedReportDownload(ctx context.Context, a mode
 		if ctx.Err() != nil || strings.Contains(e.Error(), "report API request failed") {
 			state = "unknown"
 		}
-		_ = database.GetDB().Model(&saved).Updates(map[string]interface{}{"state": state, "error_code": "REPORT_SERVICE_FAILED"}).Error
+		_ = s.getDB().Model(&saved).Updates(map[string]interface{}{"state": state, "error_code": "REPORT_SERVICE_FAILED"}).Error
 		return nil, e
 	}
 	defer download.Body.Close()
 	content, e := io.ReadAll(io.LimitReader(download.Body, maxReportDownloadBytes+1))
 	if e != nil || len(content) == 0 || len(content) > maxReportDownloadBytes {
-		_ = database.GetDB().Model(&saved).Updates(map[string]interface{}{"state": "failed", "error_code": "REPORT_FILE_INVALID"}).Error
+		_ = s.getDB().Model(&saved).Updates(map[string]interface{}{"state": "failed", "error_code": "REPORT_FILE_INVALID"}).Error
 		return nil, errors.New("report response is empty, interrupted or exceeds size limit")
 	}
 	storage, e := newS3Storage(ctx, s.cfg.Storage)
 	if e != nil {
-		_ = database.GetDB().Model(&saved).Updates(map[string]interface{}{"state": "unknown", "error_code": "REPORT_STORAGE_FAILED"}).Error
+		_ = s.getDB().Model(&saved).Updates(map[string]interface{}{"state": "unknown", "error_code": "REPORT_STORAGE_FAILED"}).Error
 		return nil, errors.New("generated report could not be saved")
 	}
 	key := path.Join(resultPackagePrefix(task), "_generated-reports", saved.ID, download.FileName)
 	if e = storage.put(ctx, key, download.ContentType, content); e != nil {
-		_ = database.GetDB().Model(&saved).Updates(map[string]interface{}{"state": "unknown", "error_code": "REPORT_STORAGE_FAILED"}).Error
+		_ = s.getDB().Model(&saved).Updates(map[string]interface{}{"state": "unknown", "error_code": "REPORT_STORAGE_FAILED"}).Error
 		return nil, errors.New("generated report could not be saved")
 	}
-	if e = database.GetDB().Model(&saved).Updates(map[string]interface{}{"state": "ready", "file_name": download.FileName, "content_type": download.ContentType, "object_key": key, "error_code": ""}).Error; e != nil {
+	if e = s.getDB().Model(&saved).Updates(map[string]interface{}{"state": "ready", "file_name": download.FileName, "content_type": download.ContentType, "object_key": key, "error_code": ""}).Error; e != nil {
 		return nil, e
 	}
 	return &ReportDownload{FileName: download.FileName, ContentType: download.ContentType, ContentLength: int64(len(content)), Body: io.NopCloser(bytes.NewReader(content))}, nil
@@ -304,8 +303,8 @@ func (s *ReportService) openGeneratedReport(ctx context.Context, g *model.Report
 }
 func (s *ReportService) ListGenerations(ctx context.Context, task *model.Task) ([]model.ReportGeneration, error) {
 	rows := []model.ReportGeneration{}
-	_ = expireReportGenerationLease(database.GetDB().WithContext(ctx))
-	e := database.GetDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=?", model.TenantIDForTask(task), task.UUID).Order("created_at DESC").Limit(100).Find(&rows).Error
+	_ = expireReportGenerationLease(s.getDB().WithContext(ctx))
+	e := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=?", model.TenantIDForTask(task), task.UUID).Order("created_at DESC").Limit(100).Find(&rows).Error
 	return rows, e
 }
 

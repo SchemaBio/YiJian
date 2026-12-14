@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -110,7 +108,7 @@ func (s *TaskService) RecoverArchivedSNVAnnotations(ctx context.Context, taskUUI
 		}
 	}
 	result := map[string]interface{}{"mode": "dry_run", "task_uuid": taskUUID, "attempt_id": attempt, "rows": len(rows), "updated": int64(0)}
-	err = database.GetDB().WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
 		var task model.Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid = ?", taskUUID).First(&task).Error; err != nil {
 			return err

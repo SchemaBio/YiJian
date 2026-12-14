@@ -15,8 +15,6 @@ import (
 	"regexp"
 	"sort"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -67,7 +65,7 @@ func (s *ResultService) latestAssessmentContext(ctx context.Context, task *model
 	c := &BrowserAssessmentContext{TaskID: task.UUID, AttemptID: executionAttempt(task), Reference: reference, HPO: []string{}, Proofs: map[string]json.RawMessage{}, Members: workspace.Members, Availability: []string{}, Tables: workspace.Parquet.Tables, Profile: browserAssessmentProfile}
 	if task.SampleID != "" {
 		var sample model.Sample
-		query := database.DB.WithContext(ctx).Where("uuid = ?", task.SampleID)
+		query := s.getDB().WithContext(ctx).Where("uuid = ?", task.SampleID)
 		if task.ExternalOrgID != "" {
 			query = query.Where("external_org_id=?", task.ExternalOrgID)
 		} else {
@@ -339,7 +337,7 @@ func (s *ResultService) loadAssessmentProofs(ctx context.Context, task *model.Ta
 			return nil, fmt.Errorf("invalid proof table")
 		}
 		var d model.ResultDataset
-		if err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table).First(&d).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table).First(&d).Error; err != nil {
 			return nil, err
 		}
 		if d.ObjectSHA256 != hash {
@@ -365,7 +363,7 @@ func (s *ResultService) AssessmentContext(ctx context.Context, task *model.Task)
 		return nil, err
 	}
 	var saved model.ResultAssessmentContext
-	err = database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task)).Order("activated_at DESC, created_at DESC, id DESC").First(&saved).Error
+	err = s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task)).Order("activated_at DESC, created_at DESC, id DESC").First(&saved).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return &BrowserAssessmentEnvelope{LatestVersion: latest.Version}, nil
 	}
@@ -376,7 +374,7 @@ func (s *ResultService) AssessmentContext(ctx context.Context, task *model.Task)
 	if json.Unmarshal([]byte(saved.PayloadJSON), &active) != nil {
 		return nil, fmt.Errorf("invalid assessment snapshot")
 	}
-	if err := expandAssessmentArtifacts(database.DB.WithContext(ctx), &active); err != nil {
+	if err := expandAssessmentArtifacts(s.getDB().WithContext(ctx), &active); err != nil {
 		return nil, err
 	}
 	return &BrowserAssessmentEnvelope{Active: &active, LatestVersion: latest.Version, ReassessmentAvailable: active.Version != latest.Version}, nil
@@ -385,7 +383,7 @@ func (s *ResultService) AssessmentContext(ctx context.Context, task *model.Task)
 // Summary reads only the fixed metadata snapshot. No public pack, proofs or Parquet is expanded.
 func (s *ResultService) AssessmentContextSummary(ctx context.Context, task *model.Task) (*BrowserAssessmentEnvelope, error) {
 	var saved model.ResultAssessmentContext
-	err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task)).Order("activated_at DESC, created_at DESC, id DESC").First(&saved).Error
+	err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task)).Order("activated_at DESC, created_at DESC, id DESC").First(&saved).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return &BrowserAssessmentEnvelope{}, nil
 	}
@@ -406,7 +404,7 @@ func (s *ResultService) ActivateAssessmentContext(ctx context.Context, task *mod
 	if err != nil {
 		return nil, err
 	}
-	err = database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Serialize initialization/reassessment with task deletion and retry.
 		var locked model.Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, "id=?", task.ID).Error; err != nil {

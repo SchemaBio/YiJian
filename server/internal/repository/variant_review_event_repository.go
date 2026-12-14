@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -10,7 +9,11 @@ import (
 type VariantReviewEventRepository struct{ db *gorm.DB }
 
 func NewVariantReviewEventRepository() *VariantReviewEventRepository {
-	return &VariantReviewEventRepository{db: database.GetDB()}
+	return NewVariantReviewEventRepositoryWithDB(nil)
+}
+
+func NewVariantReviewEventRepositoryWithDB(db *gorm.DB) *VariantReviewEventRepository {
+	return &VariantReviewEventRepository{db: resolveDB(db)}
 }
 
 func (r *VariantReviewEventRepository) List(q *model.VariantReviewEventListQuery) ([]model.VariantReviewEvent, int64, error) {

@@ -8,12 +8,12 @@ import (
 
 	"github.com/SchemaBio/YiJian/server/internal/assistance"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/SchemaBio/YiJian/server/internal/service"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 type AIAssistanceHandler struct {
@@ -24,7 +24,11 @@ type AIAssistanceHandler struct {
 }
 
 func NewAIAssistanceHandler(cfg *config.Config) *AIAssistanceHandler {
-	return &AIAssistanceHandler{svc: assistance.New(database.GetDB(), cfg.ExternalAuth.Enabled, cfg.Overlay.BaseURL, cfg.Overlay.SharedSecret), tasks: repository.NewTaskRepository(), saas: cfg.ExternalAuth.Enabled, results: service.NewResultService(cfg)}
+	return NewAIAssistanceHandlerWithDB(cfg, nil)
+}
+
+func NewAIAssistanceHandlerWithDB(cfg *config.Config, db *gorm.DB) *AIAssistanceHandler {
+	return &AIAssistanceHandler{svc: assistance.New(resolveDB(db), cfg.ExternalAuth.Enabled, cfg.Overlay.BaseURL, cfg.Overlay.SharedSecret), tasks: repository.NewTaskRepository(), saas: cfg.ExternalAuth.Enabled, results: service.NewResultService(cfg)}
 }
 func aiIdentity(c *gin.Context) (string, string, uint) {
 	user, _, _, _ := middleware.GetCurrentUser(c)

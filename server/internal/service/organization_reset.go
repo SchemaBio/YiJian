@@ -8,7 +8,6 @@ import (
 
 	"github.com/SchemaBio/YiJian/server/internal/assistance"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -35,11 +34,11 @@ func StepOrganizationReset(ctx context.Context, cfg *config.Config, org, id, pha
 		return "", err
 	}
 	if phase == "check" {
-		err := resetPreflight(database.DB.WithContext(ctx).Unscoped(), org)
+		err := resetPreflight(resolveDB(nil).WithContext(ctx).Unscoped(), org)
 		return "ready", err
 	}
 	state := "clearing"
-	err := database.DB.WithContext(ctx).Unscoped().Transaction(func(tx *gorm.DB) error {
+	err := resolveDB(nil).WithContext(ctx).Unscoped().Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "organization-reset:"+org).Error; err != nil {
 			return err
 		}
@@ -84,7 +83,7 @@ func StepOrganizationReset(ctx context.Context, cfg *config.Config, org, id, pha
 		}
 		if len(tasks) > 0 {
 			ret := NewRetentionService(cfg, NewTaskService(cfg))
-			ret.AI = assistance.New(database.DB, cfg.ExternalAuth.Enabled, cfg.Overlay.BaseURL, cfg.Overlay.SharedSecret)
+			ret.AI = assistance.New(resolveDB(nil), cfg.ExternalAuth.Enabled, cfg.Overlay.BaseURL, cfg.Overlay.SharedSecret)
 			return ret.destroyTaskForReset(ctx, tx, &model.RetentionJob{OrgID: org, ResourceID: tasks[0].UUID}, true)
 		}
 		var samples []model.Sample

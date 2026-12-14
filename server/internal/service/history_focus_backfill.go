@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -29,7 +27,7 @@ type HistoryBackfillSummary struct {
 // win over a migration and a concurrent adjustment wins via version checking.
 func (s *ResultService) BackfillHistoryFocuses(ctx context.Context, execute bool, taskID string) (*HistoryBackfillSummary, error) {
 	summary := &HistoryBackfillSummary{Execute: execute, Unresolved: []map[string]string{}}
-	query := database.DB.WithContext(ctx).Model(&model.ResultDataset{})
+	query := s.getDB().WithContext(ctx).Model(&model.ResultDataset{})
 	if taskID != "" {
 		query = query.Where("task_uuid=?", taskID)
 	}
@@ -39,7 +37,7 @@ func (s *ResultService) BackfillHistoryFocuses(ctx context.Context, execute bool
 	}
 	for _, d := range datasets {
 		var task model.Task
-		if err := database.DB.WithContext(ctx).Where("uuid=?", d.TaskUUID).First(&task).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		if err := s.getDB().WithContext(ctx).Where("uuid=?", d.TaskUUID).First(&task).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		} else if err != nil {
 			return nil, err
@@ -49,12 +47,12 @@ func (s *ResultService) BackfillHistoryFocuses(ctx context.Context, execute bool
 			continue
 		}
 		var adjustments []model.ResultRowAdjustment
-		if err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND dataset_version=?", d.TenantID, d.TaskUUID, d.ExecutionAttemptID, d.Table, d.DataVersion).Find(&adjustments).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND dataset_version=?", d.TenantID, d.TaskUUID, d.ExecutionAttemptID, d.Table, d.DataVersion).Find(&adjustments).Error; err != nil {
 			return nil, err
 		}
 		targets := map[string]model.ResultRowAdjustment{}
 		var previouslyFocused []string
-		if err := database.DB.WithContext(ctx).Model(&model.ResultRowAdjustmentEvent{}).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND dataset_version=? AND after_json->>'focused'='true'", d.TenantID, d.TaskUUID, d.ExecutionAttemptID, d.Table, d.DataVersion).Distinct("row_id").Pluck("row_id", &previouslyFocused).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Model(&model.ResultRowAdjustmentEvent{}).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND dataset_version=? AND after_json->>'focused'='true'", d.TenantID, d.TaskUUID, d.ExecutionAttemptID, d.Table, d.DataVersion).Distinct("row_id").Pluck("row_id", &previouslyFocused).Error; err != nil {
 			return nil, err
 		}
 		focusedIDs := map[string]bool{}
@@ -62,7 +60,7 @@ func (s *ResultService) BackfillHistoryFocuses(ctx context.Context, execute bool
 			focusedIDs[id] = true
 		}
 		var indexed []model.HistoryFocus
-		if err := database.DB.WithContext(ctx).Where("dataset_id=? AND dataset_version=?", d.ID, d.DataVersion).Find(&indexed).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Where("dataset_id=? AND dataset_version=?", d.ID, d.DataVersion).Find(&indexed).Error; err != nil {
 			return nil, err
 		}
 		indexedByRow := map[string]model.HistoryFocus{}
@@ -124,7 +122,7 @@ func (s *ResultService) BackfillHistoryFocuses(ctx context.Context, execute bool
 					source = existing
 				}
 				var events []model.ResultRowAdjustmentEvent
-				if err = database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=? AND dataset_version=?", d.TenantID, d.TaskUUID, d.ExecutionAttemptID, d.Table, rowID, d.DataVersion).Order("created_at ASC,id ASC").Find(&events).Error; err != nil {
+				if err = s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=? AND dataset_version=?", d.TenantID, d.TaskUUID, d.ExecutionAttemptID, d.Table, rowID, d.DataVersion).Order("created_at ASC,id ASC").Find(&events).Error; err != nil {
 					return nil, err
 				}
 				for _, event := range events {
@@ -163,7 +161,7 @@ func (s *ResultService) BackfillHistoryFocuses(ctx context.Context, execute bool
 					source.Reference, source.ReferenceIdentity = historyReferenceIdentity(task.InputJSON)
 				}
 				source.GroupKey, source.IdentityKnown = historyGroupIdentity(d.Table, source.ReferenceIdentity, source.ID, fields)
-				err = database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				err = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 					var locked model.Task
 					if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid=?", task.UUID).First(&locked).Error; err != nil {
 						return err

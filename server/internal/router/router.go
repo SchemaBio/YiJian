@@ -5,11 +5,14 @@ import (
 	"net/http"
 	"time"
 
+	octapp "github.com/SchemaBio/Octopus/pkg/app"
+	octtask "github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/YiJian/server/internal/config"
 	"github.com/SchemaBio/YiJian/server/internal/handler"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // redirectAuthLegacy issues a 308 Permanent Redirect to the new /auth/* path.
@@ -46,6 +49,20 @@ func New(cfg *config.Config) *gin.Engine {
 
 // RegisterV1Routes mounts all YiJian germline HTTP endpoints onto v1.
 func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
+	RegisterV1RoutesWithDeps(v1, &octapp.CoreDeps{Config: cfg})
+}
+
+// RegisterV1RoutesWithDeps mounts all YiJian germline HTTP endpoints onto v1
+// using explicit Octopus CoreDeps (DB, TaskEngine, RetentionTracker, Config).
+func RegisterV1RoutesWithDeps(v1 *gin.RouterGroup, deps *octapp.CoreDeps) {
+	var cfg *config.Config
+	var db *gorm.DB
+	var taskEngine *octtask.Engine
+	if deps != nil {
+		cfg = deps.Config
+		db = deps.DB
+		taskEngine = deps.TaskEngine
+	}
 	{
 		// ========== Authentication (public) ==========
 		publicRateLimit := middleware.IPRateLimit(60, time.Minute)
@@ -69,7 +86,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 
 		// Protected auth routes
 		authProtected := v1.Group("/auth")
-		authProtected.Use(middleware.JWTAuth(cfg))
+		authProtected.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			authProtected.GET("/me", authHandler.Me)
 			authProtected.PUT("/me", authHandler.UpdateMe)
@@ -80,7 +97,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== User management ==========
 		userHandler := handler.NewUserHandler(cfg)
 		users := v1.Group("/users")
-		users.Use(middleware.JWTAuth(cfg))
+		users.Use(middleware.JWTAuthWithDB(cfg, db))
 		users.Use(middleware.RequireAdmin())
 		{
 			users.GET("", userHandler.ListUsers)
@@ -89,7 +106,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		}
 		// Admin-only user management
 		usersAdmin := v1.Group("/users")
-		usersAdmin.Use(middleware.JWTAuth(cfg))
+		usersAdmin.Use(middleware.JWTAuthWithDB(cfg, db))
 		usersAdmin.Use(middleware.RequireAdmin())
 		{
 			usersAdmin.POST("", userHandler.CreateUser)
@@ -103,7 +120,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// Catalog defaults include internal reference-resource paths and must not
 		// be exposed as an unauthenticated deployment fingerprint.
 		templates := v1.Group("/templates")
-		templates.Use(middleware.JWTAuth(cfg))
+		templates.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			templates.GET("", handler.ListTemplates)
 			templates.GET("/:name", handler.GetTemplate)
@@ -112,7 +129,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 
 		workflowConfigHandler := handler.NewWorkflowConfigHandler()
 		workflowConfig := v1.Group("/admin/workflow-configs")
-		workflowConfig.Use(middleware.JWTAuth(cfg))
+		workflowConfig.Use(middleware.JWTAuthWithDB(cfg, db))
 		workflowConfig.Use(middleware.RequireAdminInSaaS(cfg))
 		{
 			workflowConfig.GET("", workflowConfigHandler.List)
@@ -122,9 +139,9 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// Bounded cross-tenant aggregates for Cuttlefish. The handler enforces
 		// the 100-tenant request limit and is reachable through Squid's explicit
 		// Octopus proxy allowlist.
-		tenantStatsHandler := handler.NewAdminTenantStatsHandler()
+		tenantStatsHandler := handler.NewAdminTenantStatsHandler().WithDB(db)
 		tenantStats := v1.Group("/admin/tenant-stats")
-		tenantStats.Use(middleware.JWTAuth(cfg))
+		tenantStats.Use(middleware.JWTAuthWithDB(cfg, db))
 		tenantStats.Use(middleware.RequireAdmin())
 		{
 			tenantStats.GET("", tenantStatsHandler.GetTenantStats)
@@ -133,22 +150,22 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Sepiida integration ==========
 		sepiidaHandler := handler.NewSepiidaHandler(cfg)
 		sepiida := v1.Group("/sepiida")
-		sepiida.Use(middleware.JWTAuth(cfg))
+		sepiida.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			sepiida.GET("/health", sepiidaHandler.HealthCheck)
 		}
 		// Admin-only sepiida workflows
 		sepiidaAdmin := v1.Group("/sepiida")
-		sepiidaAdmin.Use(middleware.JWTAuth(cfg))
+		sepiidaAdmin.Use(middleware.JWTAuthWithDB(cfg, db))
 		sepiidaAdmin.Use(middleware.RequireAdmin())
 		{
 			sepiidaAdmin.GET("/workflows", sepiidaHandler.ListWorkflows)
 		}
 
 		// ========== Task management (protected) ==========
-		taskHandler := handler.NewTaskHandler(cfg)
-		assistanceHandler := handler.NewAIAssistanceHandler(cfg)
-		assistance := v1.Group("/ai-assistance", middleware.JWTAuth(cfg))
+		taskHandler := handler.NewTaskHandlerWithDeps(cfg, db, taskEngine)
+		assistanceHandler := handler.NewAIAssistanceHandlerWithDB(cfg, db)
+		assistance := v1.Group("/ai-assistance", middleware.JWTAuthWithDB(cfg, db))
 		assistance.GET("/settings", assistanceHandler.Settings)
 		assistance.POST("/hpo-cache", assistanceHandler.CachedHPO)
 		assistance.PUT("/settings", middleware.RequireAdmin(), middleware.IPRateLimit(10, time.Minute), assistanceHandler.SaveSettings)
@@ -163,17 +180,17 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		v1.POST("/internal/storage/tenants", middleware.IPRateLimit(120, time.Minute), storageHandler.InitializeTenant)
 		v1.POST("/internal/organizations/reset", handler.OrganizationResetStep(cfg))
 		if cfg.IsSaaS() {
-			example := handler.NewExampleDataHandler(cfg)
+			example := handler.NewExampleDataHandler(cfg).WithDB(db)
 			v1.POST("/internal/example-data/template", example.Template)
 			v1.POST("/internal/example-data/grants", example.Enqueue)
-			v1.GET("/example-data", middleware.JWTAuth(cfg), example.Status)
+			v1.GET("/example-data", middleware.JWTAuthWithDB(cfg, db), example.Status)
 		}
 		aiHandler := handler.NewAIHandler(cfg)
 		exportHandler := handler.NewExportHandler(cfg)
 		resultDownloadHandler := handler.NewResultDownloadHandler(cfg)
 		if cfg.IsSaaS() {
-			protection := handler.NewDownloadProtectionHandler(cfg)
-			adminDownloads := v1.Group("/admin/download-protection", middleware.JWTAuth(cfg), middleware.RequireAdmin())
+			protection := handler.NewDownloadProtectionHandler(cfg).WithDB(db)
+			adminDownloads := v1.Group("/admin/download-protection", middleware.JWTAuthWithDB(cfg, db), middleware.RequireAdmin())
 			adminDownloads.GET("/grants", protection.List)
 			adminDownloads.GET("/grants/:grant", protection.Detail)
 			adminDownloads.POST("/grants/:grant/:action", middleware.IPRateLimit(30, time.Minute), protection.Action)
@@ -182,7 +199,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		reportHandler := handler.NewReportHandler(cfg)
 		resultPackageHandler := handler.NewResultPackageHandler(cfg)
 		tasks := v1.Group("/tasks")
-		tasks.Use(middleware.JWTAuth(cfg), taskHandler.InterpretationEditGuard)
+		tasks.Use(middleware.JWTAuthWithDB(cfg, db), taskHandler.InterpretationEditGuard)
 		{
 			tasks.POST("", taskHandler.CreateTask)
 			tasks.POST("/estimate", taskHandler.EstimateTask)
@@ -208,7 +225,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 
 			// AI proxy for frontend page-agent.
 			aiProxy := v1.Group("/ai/proxy")
-			aiProxy.Use(middleware.JWTAuth(cfg))
+			aiProxy.Use(middleware.JWTAuthWithDB(cfg, db))
 			{
 				aiProxy.Any("/*path", aiHandler.ProxyAgent)
 			}
@@ -242,7 +259,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 
 		// ========== Report templates ==========
 		reportTemplates := v1.Group("/report-templates")
-		reportTemplates.Use(middleware.JWTAuth(cfg))
+		reportTemplates.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			reportTemplates.GET("", reportHandler.ListTemplates)
 			reportTemplates.POST("", reportHandler.CreateTemplate)
@@ -253,9 +270,9 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		}
 
 		// ========== Result management (protected) ==========
-		resultHandler := handler.NewResultHandler(cfg)
+		resultHandler := handler.NewResultHandler(cfg).WithDB(db)
 		results := v1.Group("/tasks/:id/results")
-		results.Use(middleware.JWTAuth(cfg), taskHandler.InterpretationEditGuard)
+		results.Use(middleware.JWTAuthWithDB(cfg, db), taskHandler.InterpretationEditGuard)
 		{
 			results.GET("/context", resultHandler.GetContext)
 			results.GET("/tables/:table/browser/file", resultHandler.GetLocalBrowserFile)
@@ -301,7 +318,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Archive management (protected) ==========
 		archiveHandler := handler.NewArchiveHandler(cfg)
 		archive := v1.Group("/archive")
-		archive.Use(middleware.JWTAuth(cfg), taskHandler.InterpretationEditGuard)
+		archive.Use(middleware.JWTAuthWithDB(cfg, db), taskHandler.InterpretationEditGuard)
 		{
 			archive.GET("/:uuid", archiveHandler.ArchiveStatus)
 			archive.GET("/:uuid/outputs", archiveHandler.ListOutputKeys)
@@ -316,7 +333,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Sample management (protected) ==========
 		sampleHandler := handler.NewSampleHandler(cfg)
 		samples := v1.Group("/samples")
-		samples.Use(middleware.JWTAuth(cfg))
+		samples.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			samples.POST("", sampleHandler.CreateSample)
 			samples.GET("", sampleHandler.ListSamples)
@@ -335,7 +352,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Project management (protected) ==========
 		projectHandler := handler.NewProjectHandler(cfg)
 		projects := v1.Group("/projects")
-		projects.Use(middleware.JWTAuth(cfg))
+		projects.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			projects.POST("", projectHandler.CreateProject)
 			projects.GET("", projectHandler.ListProjects)
@@ -348,7 +365,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Pedigree management (protected) ==========
 		pedigreeHandler := handler.NewPedigreeHandler(cfg)
 		pedigrees := v1.Group("/pedigrees")
-		pedigrees.Use(middleware.JWTAuth(cfg))
+		pedigrees.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			pedigrees.POST("", pedigreeHandler.Create)
 			pedigrees.GET("", pedigreeHandler.List)
@@ -366,7 +383,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Gene List management (protected) ==========
 		geneListHandler := handler.NewGeneListHandler(cfg)
 		geneLists := v1.Group("/gene-lists")
-		geneLists.Use(middleware.JWTAuth(cfg))
+		geneLists.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			geneLists.POST("", geneListHandler.Create)
 			geneLists.GET("", geneListHandler.List)
@@ -379,7 +396,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Pipeline management (protected) ==========
 		pipelineHandler := handler.NewPipelineHandler(cfg)
 		pipelines := v1.Group("/pipelines")
-		pipelines.Use(middleware.JWTAuth(cfg))
+		pipelines.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			pipelines.POST("", pipelineHandler.CreatePipeline)
 			pipelines.GET("", pipelineHandler.ListPipelines)
@@ -391,7 +408,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Parquet data API (protected) ==========
 		parquetHandler := handler.NewParquetHandler(cfg)
 		parquet := v1.Group("/tasks/:id/parquet")
-		parquet.Use(middleware.JWTAuth(cfg))
+		parquet.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			parquet.GET("", parquetHandler.ListTables)
 			parquet.GET("/:table/rows", parquetHandler.GetTableRows)
@@ -400,7 +417,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== History (protected) ==========
 		historyHandler := handler.NewHistoryHandler(cfg)
 		history := v1.Group("/history")
-		history.Use(middleware.JWTAuth(cfg))
+		history.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			history.GET("/sync", historyHandler.SyncFocuses)
 			history.GET("/focuses/:id", historyHandler.FocusDetail)
@@ -414,9 +431,9 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		}
 
 		// ========== Dashboard (protected) ==========
-		dashboardHandler := handler.NewDashboardHandler(cfg)
+		dashboardHandler := handler.NewDashboardHandler(cfg).WithDB(db)
 		dashboard := v1.Group("/dashboard")
-		dashboard.Use(middleware.JWTAuth(cfg))
+		dashboard.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			dashboard.GET("/stats", dashboardHandler.GetStats)
 		}
@@ -424,7 +441,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Data Upload (protected) ==========
 		uploadHandler := handler.NewUploadHandler(cfg)
 		uploads := v1.Group("/upload")
-		uploads.Use(middleware.JWTAuth(cfg))
+		uploads.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			uploads.POST("/jobs", uploadHandler.CreateJob)
 			uploads.GET("/jobs", uploadHandler.ListJobs)
@@ -447,7 +464,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Organization data center (protected) ==========
 		dataAssetHandler := handler.NewDataAssetHandler(cfg)
 		data := v1.Group("/data")
-		data.Use(middleware.JWTAuth(cfg))
+		data.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			data.GET("/config", dataAssetHandler.Config)
 			if cfg.Edition == "opensource" {
@@ -463,7 +480,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 
 		cnvBaselineHandler := handler.NewCNVBaselineHandler(cfg)
 		cnvBaselines := v1.Group("/cnv-baselines")
-		cnvBaselines.Use(middleware.JWTAuth(cfg))
+		cnvBaselines.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			cnvBaselines.POST("", cnvBaselineHandler.Create)
 			cnvBaselines.GET("", cnvBaselineHandler.List)
@@ -474,7 +491,7 @@ func RegisterV1Routes(v1 *gin.RouterGroup, cfg *config.Config) {
 		// ========== Result import batches (audit, protected) ==========
 		resultImportHandler := handler.NewResultImportHandler(cfg)
 		resultImport := v1.Group("/result-import")
-		resultImport.Use(middleware.JWTAuth(cfg))
+		resultImport.Use(middleware.JWTAuthWithDB(cfg, db))
 		{
 			resultImport.GET("/batches", resultImportHandler.ListBatches)
 		}

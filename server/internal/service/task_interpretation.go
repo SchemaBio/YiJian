@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -18,7 +16,7 @@ var ErrInterpretationCompleted = errors.New("解读已完成，请先取消解�
 
 func (s *TaskService) SetInterpretationCompleted(ctx context.Context, authorized *model.Task, completed bool, attemptID, actor string) (*model.Task, error) {
 	var task model.Task
-	err := database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if authorized == nil {
 			return fmt.Errorf("task is required")
 		}

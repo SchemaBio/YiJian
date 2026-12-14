@@ -2,7 +2,6 @@ package handler
 
 import (
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/gin-gonic/gin"
@@ -11,15 +10,21 @@ import (
 
 type DashboardHandler struct {
 	cfg *config.Config
+	db  *gorm.DB
 }
 
 func NewDashboardHandler(cfg *config.Config) *DashboardHandler {
 	return &DashboardHandler{cfg: cfg}
 }
 
+func (h *DashboardHandler) WithDB(db *gorm.DB) *DashboardHandler {
+	h.db = db
+	return h
+}
+
 // GetStats returns dashboard statistics
 func (h *DashboardHandler) GetStats(c *gin.Context) {
-	db := database.GetDB()
+	db := resolveDB(h.db)
 	userID, _, role, ok := middleware.GetCurrentUser(c)
 	if !ok {
 		ErrorUnauthorized(c, "Unauthorized")

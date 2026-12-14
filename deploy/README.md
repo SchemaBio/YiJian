@@ -1,21 +1,29 @@
-# SchemaBio self-hosted deployment
+# SchemaBio YiJian self-hosted deployment
 
-Octopus and Sepiida Agent run as background processes owned by the deploying user. Octopus
-executes MiniWDL directly on the host. Docker Compose runs YiJian, Sepiida
-Server, SepiLens and PostgreSQL 18.
+YiJian Server (`yijian-server`, compiled on the Octopus core framework) and
+Sepiida Agent run as background processes owned by the deploying user. The
+server executes MiniWDL directly on the host. Docker Compose runs the YiJian
+web UI, Sepiida Server, SepiLens, and PostgreSQL 18.
+
+> Existing Octopus deployments upgrade in place: keep the existing
+> `postgres18-data` volume, `octopus` database credentials, and `DATA_ROOT`.
+> `deploy.sh` installs `yijian-server` to `$INSTALL_ROOT/bin/octopus` to
+> preserve host process continuity.
 
 ## Install
 
-Prepare Docker Engine and Compose v2, Bash, OpenSSL, curl, MiniWDL and Sepiida
-Agent on the Linux host. The workflow checkout must contain the config for
-the selected executor, which defaults to `conf/local.cfg`.
-Choose a version from [Octopus Releases](https://github.com/SchemaBio/Octopus/releases).
-Use the current deployment files for local HTTP support.
+Prepare Docker Engine and Compose v2, Bash, OpenSSL, curl, MiniWDL, and Sepiida
+Agent on the Linux host. The workflow checkout must contain the config for the
+selected executor, which defaults to `conf/local.cfg`.
+
+### Option A: Download from YiJian Releases
+
+Choose a version from [YiJian Releases](https://github.com/SchemaBio/YiJian/releases):
 
 ```sh
-OCTOPUS_VERSION=v0.3.0
-git clone https://github.com/SchemaBio/Octopus.git
-cd Octopus/deploy
+YIJIAN_VERSION=v0.1.0
+git clone https://github.com/SchemaBio/YiJian.git
+cd YiJian/deploy
 bash ./deploy.sh init
 
 (
@@ -25,14 +33,39 @@ bash ./deploy.sh init
     aarch64|arm64) arch=arm64 ;;
     *) echo "Unsupported Linux architecture" >&2; exit 1 ;;
   esac
-  asset="octopus-linux-$arch"
-  release_url="https://github.com/SchemaBio/Octopus/releases/download/$OCTOPUS_VERSION"
+  asset="yijian-server-linux-$arch"
+  release_url="https://github.com/SchemaBio/YiJian/releases/download/$YIJIAN_VERSION"
   cd .generated
   curl -fLsS -O "$release_url/$asset"
   curl -fLsS -O "$release_url/$asset.sha256"
   sha256sum -c "$asset.sha256"
-  install -m 0755 "$asset" octopus
+  install -m 0755 "$asset" yijian-server
 )
+```
+
+### Option B: Build from source (`server/`)
+
+```sh
+cd YiJian/deploy
+bash ./deploy.sh init
+(
+  cd ../server
+  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../deploy/.generated/yijian-server ./cmd/yijian-server
+)
+```
+
+For local multi-repo development against an unreleased checkout of
+`SchemaBio/Octopus`, initialize a Go workspace in the parent directory:
+
+```sh
+go work init ./YiJian/server
+go work edit -replace github.com/SchemaBio/Octopus=./Octopus
+```
+
+Or build the container image directly with a BuildKit named context:
+
+```sh
+docker build --build-context octopus=../Octopus -f server/Dockerfile server
 ```
 
 Set `WORKFLOW_HOST_DIR` in `.env` and optionally set `DATA_ROOT`. Host
@@ -59,7 +92,8 @@ uses curl and flock (from util-linux). Set absolute paths in `.env` if MiniWDL
 or Sepiida Agent is outside your PATH. Application data defaults to `deploy/data`
 and installed binaries to `deploy/.generated/host/bin`. Sepiida Agent writes
 workflow results to `$DATA_ROOT/archive` and reports archive completion so
-Octopus can import them. Process IDs and logs are stored in `deploy/.generated`.
+YiJian Server can import them. Process IDs and logs are stored in
+`deploy/.generated`.
 
 For an existing systemd deployment, stop and disable
 `schemabio-octopus.service` and `schemabio-sepiida-agent.service` using the
@@ -70,8 +104,8 @@ and make it writable by the deploying user to reuse the data. If the old
 Set `DEFAULT_EXECUTOR=slurm` or `DEFAULT_EXECUTOR=lsf` in `.env` to select a
 scheduler for new tasks. An unset or empty value selects `local`. For Slurm or
 LSF, install the relevant MiniWDL plugin and scheduler client on the host,
-prepare `conf/slurm.cfg` or `conf/lsf.cfg` and configure the service
-deploying user's scheduler authentication and shared paths. Set `MINIWDL_SLURM_PATH` or
+prepare `conf/slurm.cfg` or `conf/lsf.cfg` and configure the deploying user's
+scheduler authentication and shared paths. Set `MINIWDL_SLURM_PATH` or
 `MINIWDL_LSF_PATH` only if the scheduler uses a separate MiniWDL installation.
 Run `bash ./deploy.sh check` to validate the selection, then restart the host
 processes to apply it. Existing tasks keep their saved executor and config path.
@@ -95,10 +129,12 @@ workflows are running so the host services pick up the new environment.
 ## Local access
 
 Open `http://localhost:3000`, or use the configured `YIJIAN_PORT`. The browser
-calls Octopus directly at `http://localhost:8080/api` (using `OCTOPUS_PORT`).
-Leave `PUBLIC_ORIGIN` empty for this setup. Octopus also accepts requests from
-YiJian on the Docker bridge. Keep the Octopus port private on the host firewall.
+calls YiJian Server directly at `http://localhost:8080/api` (using
+`OCTOPUS_PORT`). Leave `PUBLIC_ORIGIN` empty for this setup. YiJian Server also
+accepts requests from the YiJian web container on the Docker bridge. Keep the
+backend port private on the host firewall.
 
 For an HTTPS deployment, set `PUBLIC_ORIGIN` to the HTTPS origin. Configure
-your reverse proxy to route `/api/*` to Octopus without rewriting the path and
-other requests to YiJian. Sepiida Server binds to loopback for the host Agent.
+your reverse proxy to route `/api/*` to YiJian Server without rewriting the path
+and other requests to YiJian web. Sepiida Server binds to loopback for the host
+Agent.

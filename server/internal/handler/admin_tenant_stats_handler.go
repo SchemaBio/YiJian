@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const maxAdminTenantStatsOrgIDs = 100
@@ -16,10 +16,17 @@ const maxAdminTenantStatsOrgIDs = 100
 // AdminTenantStatsHandler exposes the bounded tenant aggregate consumed by
 // Cuttlefish. It deliberately lives behind the Octopus admin route and is
 // reachable only through Squid's explicit proxy allowlist.
-type AdminTenantStatsHandler struct{}
+type AdminTenantStatsHandler struct {
+	db *gorm.DB
+}
 
 func NewAdminTenantStatsHandler() *AdminTenantStatsHandler {
 	return &AdminTenantStatsHandler{}
+}
+
+func (h *AdminTenantStatsHandler) WithDB(db *gorm.DB) *AdminTenantStatsHandler {
+	h.db = db
+	return h
 }
 
 // GetTenantStats aggregates tasks, result-import failures, and upload health
@@ -32,7 +39,7 @@ func (h *AdminTenantStatsHandler) GetTenantStats(c *gin.Context) {
 		ErrorBadRequest(c, err.Error())
 		return
 	}
-	db := database.GetDB()
+	db := resolveDB(h.db)
 	if db == nil {
 		Error(c, http.StatusServiceUnavailable, "Octopus database is unavailable")
 		return

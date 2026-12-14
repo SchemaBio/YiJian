@@ -2,18 +2,26 @@ package handler
 
 import (
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/service"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 	"time"
 )
 
-type ExampleDataHandler struct{ cfg *config.Config }
+type ExampleDataHandler struct {
+	cfg *config.Config
+	db  *gorm.DB
+}
 
 func NewExampleDataHandler(cfg *config.Config) *ExampleDataHandler {
 	return &ExampleDataHandler{cfg: cfg}
+}
+
+func (h *ExampleDataHandler) WithDB(db *gorm.DB) *ExampleDataHandler {
+	h.db = db
+	return h
 }
 func (h *ExampleDataHandler) Template(c *gin.Context) {
 	if !h.cfg.IsSaaS() {
@@ -74,7 +82,7 @@ func (h *ExampleDataHandler) Status(c *gin.Context) {
 		return
 	}
 	var g model.ExampleDataGrant
-	if database.DB.WithContext(c.Request.Context()).Where("org_id=?", org).Find(&g).Error != nil {
+	if resolveDB(h.db).WithContext(c.Request.Context()).Where("org_id=?", org).Find(&g).Error != nil {
 		ErrorInternal(c, "example status unavailable")
 		return
 	}

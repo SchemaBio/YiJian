@@ -1,9 +1,9 @@
 package service
 
 import (
+	"gorm.io/gorm"
 	"context"
 	"fmt"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"log"
 	"math"
 	"regexp"
@@ -17,6 +17,7 @@ import (
 )
 
 type CNVBaselineService struct {
+	db *gorm.DB
 	repo    *repository.CNVBaselineRepository
 	assets  *repository.DataAssetRepository
 	tasks   *repository.TaskRepository
@@ -172,7 +173,7 @@ func (s *CNVBaselineService) Create(ctx context.Context, req *model.CNVBaselineC
 		// Preserve the established baseline and task identity. Returning a creation
 		// error would invite a second paid baseline; the original task is recoverable.
 		baseline.StartError = "任务已建立，但投递未确认。请从关联任务查看原因或继续处理，不要重复建立基线。"
-		if err := database.GetDB().Model(baseline).Update("start_error", baseline.StartError).Error; err != nil {
+		if err := s.getDB().Model(baseline).Update("start_error", baseline.StartError).Error; err != nil {
 			log.Printf("CNV baseline start diagnostic persistence failed: task=%s", task.UUID)
 		}
 		if current, err := s.tasks.FindByUUID(task.UUID); err == nil {
@@ -252,4 +253,16 @@ func (s *CNVBaselineService) toResponse(baseline *model.CNVBaseline, task *model
 		Error: task.Error, StartError: startError, CreatedAt: baseline.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt: baseline.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}, nil
+}
+
+func (s *CNVBaselineService) WithDB(db *gorm.DB) *CNVBaselineService {
+	s.db = db
+	return s
+}
+
+func (s *CNVBaselineService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

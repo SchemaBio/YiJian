@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(root/'parquet-query/vendor/svcv4/src'))
+sys.path.insert(0, str(root/'legacy/parquet-query/vendor/svcv4/src'))
 branches = {}
 for workflow in ['nonsense', 'frameshift', 'canonical_splice', 'intronic_synonymous',
                  'exon_deletion', 'exon_duplication', 'start_lost', 'stop_lost', 'missense_splice']:

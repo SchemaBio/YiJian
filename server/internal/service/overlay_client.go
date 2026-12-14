@@ -53,6 +53,26 @@ func NewOverlayClient(cfg config.OverlayConfig) *OverlayClient {
 	}
 }
 
+// NewOverlayClientFromCore wraps an existing Octopus pkg/overlay.Client.
+func NewOverlayClientFromCore(inner *octoverlay.Client) *OverlayClient {
+	if inner == nil {
+		return nil
+	}
+	return &OverlayClient{
+		inner:          inner,
+		client:         inner.HTTPClient(),
+		dispatchClient: inner.DispatchHTTPClient(),
+	}
+}
+
+// Core returns the underlying Octopus pkg/overlay.Client.
+func (c *OverlayClient) Core() *octoverlay.Client {
+	if c == nil {
+		return nil
+	}
+	return c.inner
+}
+
 func (c *OverlayClient) AdmitTask(ctx context.Context, req model.OverlayTaskAdmissionRequest) error {
 	if c == nil || c.inner == nil {
 		return nil

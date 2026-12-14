@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -41,7 +40,7 @@ func (h *TaskHandler) InterpretationEditGuard(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	sqlDB, err := database.GetDB().DB()
+	sqlDB, err := resolveDB(h.db).DB()
 	if err != nil {
 		ErrorInternal(c, "无法核验任务编辑状态")
 		c.Abort()

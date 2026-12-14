@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
+)
 
 const (
 	ReferenceGenomeGRCh37 = "GRCh37"
@@ -42,14 +46,8 @@ type CNVBaselineReadPair struct {
 	Read2AssetID uint `json:"-" gorm:"index;not null"`
 }
 
-// TaskDataAsset persists direct data selections for tasks that do not use a sample.
-type TaskDataAsset struct {
-	ID         uint   `json:"-" gorm:"primaryKey"`
-	TaskUUID   string `json:"-" gorm:"size:36;index;uniqueIndex:idx_task_asset_role;not null"`
-	AssetID    uint   `json:"-" gorm:"index;not null"`
-	InputRole  string `json:"-" gorm:"size:40;uniqueIndex:idx_task_asset_role;not null"`
-	InputIndex int    `json:"-" gorm:"uniqueIndex:idx_task_asset_role;not null"`
-}
+// TaskDataAsset is aliased to Octopus pkg/coremodel (single authoritative schema).
+type TaskDataAsset = coremodel.TaskDataAsset
 
 type TaskInputAssetRequest struct {
 	AssetID   uint
@@ -96,4 +94,3 @@ type CNVBaselineResponse struct {
 
 func (CNVBaseline) TableName() string         { return "cnv_baselines" }
 func (CNVBaselineReadPair) TableName() string { return "cnv_baseline_read_pairs" }
-func (TaskDataAsset) TableName() string       { return "task_data_assets" }

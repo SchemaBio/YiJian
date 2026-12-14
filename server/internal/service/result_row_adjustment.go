@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/assistance"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -230,7 +229,7 @@ func (s *ResultService) SaveParquetRowAdjustment(ctx context.Context, task *mode
 				return nil, nil, fmt.Errorf("invalid assessment version")
 			}
 			var fixed model.ResultAssessmentContext
-			if err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND version=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), version).First(&fixed).Error; err != nil {
+			if err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND version=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), version).First(&fixed).Error; err != nil {
 				return nil, nil, ErrAdjustmentConflict
 			}
 		case "resetAcmg", "pinned", "reviewed", "focused":
@@ -310,7 +309,7 @@ func (s *ResultService) SaveParquetRowAdjustment(ctx context.Context, task *mode
 		}
 	}
 	if acmgID != "" {
-		ai := assistance.New(database.DB, s.cfg.IsSaaS(), s.cfg.Overlay.BaseURL, s.cfg.Overlay.SharedSecret)
+		ai := assistance.New(s.getDB(), s.cfg.IsSaaS(), s.cfg.Overlay.BaseURL, s.cfg.Overlay.SharedSecret)
 		saved, err := ai.SavedACMGResult(ctx, model.TenantIDForTask(task), task.UUID, rowID, dataset.ObjectSHA256, acmgID)
 		if errors.Is(err, assistance.ErrLegacyACMGBinding) && request.RowOrdinal != nil {
 			cache, readErr := s.historyDatasetCache(ctx, dataset)
@@ -345,7 +344,7 @@ func (s *ResultService) SaveParquetRowAdjustment(ctx context.Context, task *mode
 		}
 	}
 	if svcv4ID != "" {
-		ai := assistance.New(database.DB, s.cfg.IsSaaS(), s.cfg.Overlay.BaseURL, s.cfg.Overlay.SharedSecret)
+		ai := assistance.New(s.getDB(), s.cfg.IsSaaS(), s.cfg.Overlay.BaseURL, s.cfg.Overlay.SharedSecret)
 		saved, err := ai.SavedSVCResult(ctx, model.TenantIDForTask(task), task.UUID, rowID, svcv4ID)
 		if errors.Is(err, assistance.ErrLegacySVCBinding) && request.RowOrdinal != nil {
 			cache, readErr := s.historyDatasetCache(ctx, dataset)
@@ -375,7 +374,7 @@ func (s *ResultService) SaveParquetRowAdjustment(ctx context.Context, task *mode
 		if err != nil {
 			return nil, nil, err
 		}
-		ai := assistance.New(database.DB, s.cfg.IsSaaS(), s.cfg.Overlay.BaseURL, s.cfg.Overlay.SharedSecret)
+		ai := assistance.New(s.getDB(), s.cfg.IsSaaS(), s.cfg.Overlay.BaseURL, s.cfg.Overlay.SharedSecret)
 		saved, err := ai.SavedCNVResult(ctx, model.TenantIDForTask(task), task.UUID, rowID, id)
 		if err != nil {
 			return nil, nil, err
@@ -420,7 +419,7 @@ func (s *ResultService) SaveParquetRowAdjustment(ctx context.Context, task *mode
 	var historySource *model.HistoryFocus
 	if !s.cfg.IsSaaS() && request.Adjustments["focused"] == true {
 		var existing model.HistoryFocus
-		lookup := database.DB.WithContext(ctx).Where("id=?", historyFocusID(dataset, rowID)).First(&existing).Error
+		lookup := s.getDB().WithContext(ctx).Where("id=?", historyFocusID(dataset, rowID)).First(&existing).Error
 		if errors.Is(lookup, gorm.ErrRecordNotFound) {
 			historySource, err = s.historySource(ctx, dataset, rowID, request.RowOrdinal)
 			if err != nil {
@@ -432,7 +431,7 @@ func (s *ResultService) SaveParquetRowAdjustment(ctx context.Context, task *mode
 	}
 	var saved model.ResultRowAdjustment
 	var event model.ResultRowAdjustmentEvent
-	err = database.DB.WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
 		var lockedTask model.Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("uuid=?", task.UUID).First(&lockedTask).Error; err != nil {
 			return err
@@ -589,7 +588,7 @@ func (s *ResultService) GetParquetRowAdjustment(ctx context.Context, task *model
 		return nil, err
 	}
 	var current model.ResultRowAdjustment
-	err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table, rowID).First(&current).Error
+	err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table, rowID).First(&current).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return &model.ResultRowAdjustment{Version: 0, PayloadJSON: "{}"}, nil
 	}
@@ -607,7 +606,7 @@ func (s *ResultService) ListParquetRowAdjustmentEvents(ctx context.Context, task
 		return nil, err
 	}
 	var rows []model.ResultRowAdjustmentEvent
-	err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table, rowID).Order("created_at DESC").Limit(200).Find(&rows).Error
+	err := s.getDB().WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=?", model.TenantIDForTask(task), task.UUID, executionAttempt(task), table, rowID).Order("created_at DESC").Limit(200).Find(&rows).Error
 	return rows, err
 }
 

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"gorm.io/gorm"
@@ -23,6 +22,7 @@ var fastqPairPatterns = []*regexp.Regexp{
 var uploadUUIDPrefix = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_(.+)$`)
 
 type SampleMatcher struct {
+	db *gorm.DB
 	shared  bool
 	samples *repository.SampleRepository
 	assets  *repository.DataAssetRepository
@@ -126,7 +126,7 @@ func selectMatchCandidates(assets []model.DataAsset, sampleInternalID string) (r
 }
 
 func (m *SampleMatcher) autoLink(sampleID uint, read1, read2 *model.DataAsset, matchRule string) error {
-	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+	return m.getDB().Transaction(func(tx *gorm.DB) error {
 		var sample model.Sample
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sample, sampleID).Error; err != nil {
 			return err
@@ -160,7 +160,7 @@ func (m *SampleMatcher) autoLink(sampleID uint, read1, read2 *model.DataAsset, m
 }
 
 func (m *SampleMatcher) clearAutoMatch(sampleID uint, status model.SampleMatchStatus) {
-	_ = database.GetDB().Transaction(func(tx *gorm.DB) error {
+	_ = m.getDB().Transaction(func(tx *gorm.DB) error {
 		var sample model.Sample
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&sample, sampleID).Error; err != nil {
 			return err
@@ -207,4 +207,16 @@ func fastqSampleKey(key string) string {
 		return matches[1]
 	}
 	return key
+}
+
+func (s *SampleMatcher) WithDB(db *gorm.DB) *SampleMatcher {
+	s.db = db
+	return s
+}
+
+func (s *SampleMatcher) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

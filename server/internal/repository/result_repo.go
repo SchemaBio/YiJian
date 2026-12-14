@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -30,8 +29,13 @@ func scopedResultQuery(db *gorm.DB, taskID, tenantID, attemptID string) *gorm.DB
 
 // NewResultRepository creates a new result repository
 func NewResultRepository() *ResultRepository {
+	return NewResultRepositoryWithDB(nil)
+}
+
+// NewResultRepositoryWithDB creates a result repository bound to db.
+func NewResultRepositoryWithDB(db *gorm.DB) *ResultRepository {
 	return &ResultRepository{
-		db: database.GetDB(),
+		db: resolveDB(db),
 	}
 }
 

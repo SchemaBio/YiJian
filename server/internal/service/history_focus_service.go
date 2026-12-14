@@ -15,8 +15,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -395,7 +393,7 @@ func SyncHistoryFocuses(ctx context.Context, tenant, table, cursor string, water
 		limit = 1000
 	}
 	var clock model.HistoryScopeRevision
-	err = database.DB.WithContext(ctx).Where("tenant_id=?", tenant).First(&clock).Error
+	err = resolveDB(nil).WithContext(ctx).Where("tenant_id=?", tenant).First(&clock).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -407,7 +405,7 @@ func SyncHistoryFocuses(ctx context.Context, tenant, table, cursor string, water
 		return nil, ErrAdjustmentConflict
 	}
 	var rows []model.HistoryFocus
-	query := database.DB.WithContext(ctx).Where("tenant_id=? AND \"table\"=? AND revision<=?", tenant, table, high)
+	query := resolveDB(nil).WithContext(ctx).Where("tenant_id=? AND \"table\"=? AND revision<=?", tenant, table, high)
 	if id == "~" {
 		query = query.Where("revision>?", after)
 	} else {
@@ -430,7 +428,7 @@ func SyncHistoryFocuses(ctx context.Context, tenant, table, cursor string, water
 	}
 	if len(ids) > 0 {
 		var found []model.Task
-		if err = database.DB.WithContext(ctx).Where("uuid IN ?", ids).Find(&found).Error; err != nil {
+		if err = resolveDB(nil).WithContext(ctx).Where("uuid IN ?", ids).Find(&found).Error; err != nil {
 			return nil, err
 		}
 		for _, task := range found {
@@ -459,16 +457,16 @@ func HistoryFocusDetail(ctx context.Context, tenant, id string, shared ...bool) 
 	if !validResultRowID(id) {
 		return nil, nil, gorm.ErrRecordNotFound
 	}
-	query := database.DB.WithContext(ctx).Where("id=? AND tenant_id=? AND deleted=false", id, tenant)
+	query := resolveDB(nil).WithContext(ctx).Where("id=? AND tenant_id=? AND deleted=false", id, tenant)
 	isShared := len(shared) > 0 && shared[0]
 	if isShared {
-		query = database.DB.WithContext(ctx).Where("id=? AND tenant_id LIKE 'user:%' AND deleted=false", id)
+		query = resolveDB(nil).WithContext(ctx).Where("id=? AND tenant_id LIKE 'user:%' AND deleted=false", id)
 	}
 	if err := query.First(&row).Error; err != nil {
 		return nil, nil, err
 	}
 	var task model.Task
-	if err := database.DB.WithContext(ctx).Where("uuid=?", row.TaskUUID).First(&task).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).Where("uuid=?", row.TaskUUID).First(&task).Error; err != nil {
 		return nil, nil, err
 	}
 	if isShared && task.ExternalOrgID == "" {
@@ -480,14 +478,14 @@ func HistoryFocusDetail(ctx context.Context, tenant, id string, shared ...bool) 
 	current := false
 	if executionAttempt(&task) == row.AttemptID {
 		var count int64
-		if err := database.DB.WithContext(ctx).Model(&model.ResultDataset{}).Where("id=? AND tenant_id=? AND data_version=?", row.DatasetID, tenant, row.DatasetVersion).Count(&count).Error; err != nil {
+		if err := resolveDB(nil).WithContext(ctx).Model(&model.ResultDataset{}).Where("id=? AND tenant_id=? AND data_version=?", row.DatasetID, tenant, row.DatasetVersion).Count(&count).Error; err != nil {
 			return nil, nil, err
 		}
 		current = count == 1
 	}
 	row.CurrentSource = &current
 	var events []model.ResultRowAdjustmentEvent
-	err := database.DB.WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=? AND dataset_version=?", tenant, row.TaskUUID, row.AttemptID, row.Table, row.RowID, row.DatasetVersion).Order("created_at DESC,id DESC").Limit(200).Find(&events).Error
+	err := resolveDB(nil).WithContext(ctx).Where("tenant_id=? AND task_uuid=? AND execution_attempt_id=? AND \"table\"=? AND row_id=? AND dataset_version=?", tenant, row.TaskUUID, row.AttemptID, row.Table, row.RowID, row.DatasetVersion).Order("created_at DESC,id DESC").Limit(200).Find(&events).Error
 	return &row, events, err
 }
 
@@ -525,7 +523,7 @@ func SyncSharedHistoryFocuses(ctx context.Context, table, cursor string, limit i
 	}
 	if len(state.Pending) == 0 {
 		var clocks []model.HistoryScopeRevision
-		if err := database.DB.WithContext(ctx).Where("tenant_id LIKE 'user:%'").Order("tenant_id").Find(&clocks).Error; err != nil {
+		if err := resolveDB(nil).WithContext(ctx).Where("tenant_id LIKE 'user:%'").Order("tenant_id").Find(&clocks).Error; err != nil {
 			return nil, err
 		}
 		state.High = map[string]uint64{}

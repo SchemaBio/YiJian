@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"gorm.io/gorm"
@@ -18,6 +17,7 @@ import (
 )
 
 type DataAssetService struct {
+	db *gorm.DB
 	cfg   *config.Config
 	repo  *repository.DataAssetRepository
 	files *repository.UploadFileRepository
@@ -125,7 +125,7 @@ func (s *DataAssetService) CancelLocalFASTQRegistration(ctx context.Context, uui
 	if err != nil || !canMutateDataAsset(asset, actor) || asset.LocalImportPairID == nil || asset.Status != model.FileStatusPending {
 		return fmt.Errorf("pending FASTQ registration not found")
 	}
-	return cancelLocalFASTQPair(database.GetDB().WithContext(ctx), *asset.LocalImportPairID)
+	return cancelLocalFASTQPair(s.getDB().WithContext(ctx), *asset.LocalImportPairID)
 }
 
 func cancelLocalFASTQPair(db *gorm.DB, pairID string) error {
@@ -176,7 +176,7 @@ func (s *DataAssetService) deleteAsset(ctx context.Context, asset *model.DataAss
 			return err
 		}
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return fmt.Errorf("database is not initialized")
 	}
@@ -222,7 +222,7 @@ func (s *DataAssetService) abortMultipartSessions(ctx context.Context, asset *mo
 	if asset == nil || asset.UploadFileID == nil || asset.Provider != model.UploadProviderS3 {
 		return nil
 	}
-	db := database.GetDB()
+	db := s.getDB()
 	if db == nil {
 		return fmt.Errorf("database is not initialized")
 	}
@@ -414,4 +414,16 @@ func (s *DataAssetService) cleanupExpired(ctx context.Context) {
 			return
 		}
 	}
+}
+
+func (s *DataAssetService) WithDB(db *gorm.DB) *DataAssetService {
+	s.db = db
+	return s
+}
+
+func (s *DataAssetService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

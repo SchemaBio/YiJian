@@ -25,7 +25,7 @@ func TestReportProtocolMigrationUpgradesOnlyServiceConfigurations(t *testing.T) 
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE "report_templates" SET "contract_version"=\$1,"revision"=revision \+ 1,"updated_at"=\$2 WHERE contract_version IS NULL OR contract_version <> \$3`).WithArgs(model.ReportContractV2, sqlmock.AnyArg(), model.ReportContractV2).WillReturnResult(sqlmock.NewResult(0, affected))
 		mock.ExpectCommit()
-		if err := migrateReportProtocol(); err != nil {
+		if err := migrateReportProtocol(db); err != nil {
 			t.Fatal(err)
 		}
 	}

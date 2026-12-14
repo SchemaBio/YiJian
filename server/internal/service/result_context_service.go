@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 )
 
@@ -43,7 +42,7 @@ func (s *ResultService) GetContext(ctx context.Context, task *model.Task) (*mode
 			counts[table] = model.ResultCount{}
 		}
 		var datasets []model.ResultDataset
-		if err := database.DB.WithContext(ctx).Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ?", tenantID, task.UUID, attemptID).Find(&datasets).Error; err != nil {
+		if err := s.getDB().WithContext(ctx).Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ?", tenantID, task.UUID, attemptID).Find(&datasets).Error; err != nil {
 			return nil, err
 		}
 		for _, dataset := range datasets {
@@ -55,11 +54,11 @@ func (s *ResultService) GetContext(ctx context.Context, task *model.Task) (*mode
 			if dataset.Rows > 0 {
 				count.Total = dataset.Rows
 			}
-			if err := database.DB.WithContext(ctx).Model(&model.ResultRowAdjustment{}).
+			if err := s.getDB().WithContext(ctx).Model(&model.ResultRowAdjustment{}).
 				Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ? AND dataset_version = ? AND payload_json->>'reviewed' = 'true'", tenantID, task.UUID, attemptID, dataset.Table, dataset.DataVersion).Count(&count.Reviewed).Error; err != nil {
 				return nil, err
 			}
-			if err := database.DB.WithContext(ctx).Model(&model.ResultRowAdjustment{}).
+			if err := s.getDB().WithContext(ctx).Model(&model.ResultRowAdjustment{}).
 				Where("tenant_id = ? AND task_uuid = ? AND execution_attempt_id = ? AND \"table\" = ? AND dataset_version = ? AND payload_json->>'focused' = 'true'", tenantID, task.UUID, attemptID, dataset.Table, dataset.DataVersion).Count(&count.Focused).Error; err != nil {
 				return nil, err
 			}

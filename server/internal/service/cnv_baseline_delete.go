@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -16,7 +14,7 @@ var ErrCNVBaselineNotFound = errors.New("CNV 基线不存在")
 var ErrCNVBaselineInUse = errors.New("CNV 基线正在运行或被使用，无法删除")
 
 func (s *CNVBaselineService) Delete(ctx context.Context, id string, actor model.OverlayActor) error {
-	return deleteCNVBaseline(database.GetDB().WithContext(ctx), strings.TrimSpace(id), actor)
+	return deleteCNVBaseline(s.getDB().WithContext(ctx), strings.TrimSpace(id), actor)
 }
 
 // Remove only the registry and pair selections. Task history, charges and

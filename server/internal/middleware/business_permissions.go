@@ -9,15 +9,19 @@ import (
 	"strings"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func IsSharedInstance(c *gin.Context) bool { return c.GetBool("shared_instance") }
 
 // Invoked after authentication, before any business handler or side effect.
 func enforceBusinessPermissions(c *gin.Context, cfg *config.Config) bool {
+	return enforceBusinessPermissionsWithDB(c, cfg, nil)
+}
+
+func enforceBusinessPermissionsWithDB(c *gin.Context, cfg *config.Config, injectedDB *gorm.DB) bool {
 	if cfg == nil || cfg.Edition != "opensource" {
 		return true
 	}
@@ -26,7 +30,7 @@ func enforceBusinessPermissions(c *gin.Context, cfg *config.Config) bool {
 		return false
 	}
 	c.Set("shared_instance", true)
-	permission, extra, err := requestPermission(c)
+	permission, extra, err := requestPermission(c, injectedDB)
 	if err != nil {
 		status := http.StatusBadRequest
 		if err.Error() == "permission service unavailable" {
@@ -41,7 +45,7 @@ func enforceBusinessPermissions(c *gin.Context, cfg *config.Config) bool {
 	if permission == "" {
 		return true
 	}
-	db := database.GetDB()
+	db := resolveDB(injectedDB)
 	if db == nil {
 		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "permission service unavailable"})
 		return false
@@ -91,7 +95,7 @@ func taskPermission(template string) string {
 }
 
 // Business methods are classified semantically: POST queries/exports remain read-only.
-func requestPermission(c *gin.Context) (string, []string, error) {
+func requestPermission(c *gin.Context, injectedDB *gorm.DB) (string, []string, error) {
 	path := strings.TrimPrefix(c.FullPath(), "/api/v1")
 	method := c.Request.Method
 	if method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions {
@@ -132,7 +136,7 @@ func requestPermission(c *gin.Context) (string, []string, error) {
 				extra = append(extra, "samples.write")
 			}
 		} else {
-			db := database.GetDB()
+			db := resolveDB(injectedDB)
 			if db == nil {
 				return "", nil, fmt.Errorf("permission service unavailable")
 			}
@@ -217,7 +221,7 @@ func requestPermission(c *gin.Context) (string, []string, error) {
 		if c.Param("id") == "" {
 			return "tasks.manage", nil, nil
 		}
-		db := database.GetDB()
+		db := resolveDB(injectedDB)
 		if db == nil {
 			return "", nil, fmt.Errorf("permission service unavailable")
 		}

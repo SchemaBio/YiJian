@@ -3,44 +3,20 @@ package model
 import (
 	"encoding/json"
 	"fmt"
+	"time"
+
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"time"
 )
 
-// CVMSubmission is the durable intent to execute one task attempt.
-type CVMSubmission struct {
-	RequestJSON string    `gorm:"type:text;default:''"`
-	AttemptID   string    `gorm:"primaryKey;size:36"`
-	TaskUUID    string    `gorm:"index;size:36"`
-	Delivered   bool      `gorm:"default:false;index"`
-	NextRetryAt time.Time `gorm:"index"`
-	CreatedAt   time.Time
-	LastError   string
-}
-
-// CVMCancellation is the durable control-plane intent to cancel one execution
-// attempt. It is kept separate from the dispatch submission because a cancel
-// may be requested before the dispatch has reached Squid, or while the cloud
-// outcome of that dispatch is still unknown.
-type CVMCancellation struct {
-	AttemptID   string    `gorm:"primaryKey;size:36"`
-	TaskUUID    string    `gorm:"index;size:36"`
-	Payload     string    `gorm:"type:text"`
-	Delivered   bool      `gorm:"default:false;index"`
-	NextRetryAt time.Time `gorm:"index"`
-	CreatedAt   time.Time
-	LastError   string
-}
-
-type ExecutionOutbox struct {
-	ID          string    `gorm:"primaryKey;size:160"`
-	Payload     string    `gorm:"type:text"`
-	NextRetryAt time.Time `gorm:"index"`
-	Delivered   bool      `gorm:"default:false;index"`
-	CreatedAt   time.Time
-	LastError   string
-}
+// CVMSubmission, CVMCancellation, and ExecutionOutbox are aliased directly to
+// Octopus pkg/coremodel so every shared table has one authoritative definition.
+type (
+	CVMSubmission   = coremodel.CVMSubmission
+	CVMCancellation = coremodel.CVMCancellation
+	ExecutionOutbox = coremodel.ExecutionOutbox
+)
 
 // ExecutionEventID returns the stable id used by both the transactional
 // outbox and an optional synchronous delivery. Archive completion is a

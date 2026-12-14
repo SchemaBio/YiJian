@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 )
 
@@ -124,7 +122,7 @@ func (s *ResultService) addQCGenderComparison(ctx context.Context, task *model.T
 			return "unknown", nil
 		}
 		var samples []model.Sample
-		query := database.DB.WithContext(ctx).Select("gender").Where("uuid = ?", sampleID)
+		query := s.getDB().WithContext(ctx).Select("gender").Where("uuid = ?", sampleID)
 		if task.ExternalOrgID != "" {
 			query = query.Where("external_org_id = ?", task.ExternalOrgID)
 		} else {
@@ -152,12 +150,12 @@ func (s *ResultService) addQCGenderComparison(ctx context.Context, task *model.T
 		declared["proband"], declared["single"], declared["patient"] = gender, gender, gender
 		if task.PedigreeID != "" {
 			var pedigrees []model.Pedigree
-			if err := database.DB.WithContext(ctx).Where("id = ? AND created_by = ?", task.PedigreeID, task.CreatedBy).Limit(1).Find(&pedigrees).Error; err != nil {
+			if err := s.getDB().WithContext(ctx).Where("id = ? AND created_by = ?", task.PedigreeID, task.CreatedBy).Limit(1).Find(&pedigrees).Error; err != nil {
 				return err
 			}
 			if len(pedigrees) == 1 {
 				var members []model.PedigreeMember
-				if err := database.DB.WithContext(ctx).Where("pedigree_id = ?", task.PedigreeID).Find(&members).Error; err != nil {
+				if err := s.getDB().WithContext(ctx).Where("pedigree_id = ?", task.PedigreeID).Find(&members).Error; err != nil {
 					return err
 				}
 				byID := map[string]model.PedigreeMember{}

@@ -13,8 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/pathsafe"
 	"github.com/google/uuid"
@@ -294,7 +292,7 @@ func (s *DataAssetService) ImportLocalPair(ctx context.Context, req *model.Local
 		assets[i].CreatedBy = actor.UserID
 		assets[i].InternalID = internalID
 	}
-	err = database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Revocation during a long integrity scan must still prevent registration.
 		var user model.User
 		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&user, actor.UserID).Error; err != nil {

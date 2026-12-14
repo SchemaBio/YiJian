@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -16,8 +15,13 @@ type HistoryRepository struct {
 
 // NewHistoryRepository creates a new history repository
 func NewHistoryRepository() *HistoryRepository {
+	return NewHistoryRepositoryWithDB(nil)
+}
+
+// NewHistoryRepositoryWithDB creates a history repository bound to db.
+func NewHistoryRepositoryWithDB(db *gorm.DB) *HistoryRepository {
 	return &HistoryRepository{
-		db: database.GetDB(),
+		db: resolveDB(db),
 	}
 }
 

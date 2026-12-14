@@ -4,15 +4,15 @@ import (
 	"fmt"
 	"math"
 	"strings"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/workflow"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-type WorkflowConfigService struct{}
+type WorkflowConfigService struct {
+	db *gorm.DB
+}
 
 func NewWorkflowConfigService() *WorkflowConfigService { return &WorkflowConfigService{} }
 
@@ -84,7 +84,7 @@ func (s *WorkflowConfigService) Get(template, genome string) (model.WorkflowThre
 		return model.WorkflowThresholdConfig{}, err
 	}
 	var item model.WorkflowThresholdConfig
-	err = database.GetDB().Where("template = ? AND reference_genome = ?", template, genome).First(&item).Error
+	err = s.getDB().Where("template = ? AND reference_genome = ?", template, genome).First(&item).Error
 	if err == nil {
 		return item, nil
 	}
@@ -107,7 +107,7 @@ func (s *WorkflowConfigService) Update(template, genome string, req model.Workfl
 		return model.WorkflowThresholdConfig{}, fmt.Errorf("workflow thresholds must be non-negative and bin size must be positive")
 	}
 	item := model.WorkflowThresholdConfig{Template: template, ReferenceGenome: genome, SRYSexCutoff: req.SRYSexCutoff, CNVBinSize: req.CNVBinSize, CNVDupThreshold: req.CNVDupThreshold, CNVDelThreshold: req.CNVDelThreshold, UpdatedBy: userID, SexMinSites: req.SexMinSites, FemaleMaxRatio: req.FemaleMaxRatio, MaleMinRatio: req.MaleMinRatio}
-	err = database.GetDB().Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "template"}, {Name: "reference_genome"}}, DoUpdates: clause.AssignmentColumns([]string{"sex_min_sites", "female_max_ratio", "male_min_ratio", "sry_sex_cutoff", "cnv_bin_size", "cnv_dup_threshold", "cnv_del_threshold", "updated_by", "updated_at"})}).Create(&item).Error
+	err = s.getDB().Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "template"}, {Name: "reference_genome"}}, DoUpdates: clause.AssignmentColumns([]string{"sex_min_sites", "female_max_ratio", "male_min_ratio", "sry_sex_cutoff", "cnv_bin_size", "cnv_dup_threshold", "cnv_del_threshold", "updated_by", "updated_at"})}).Create(&item).Error
 	if err != nil {
 		return item, err
 	}
@@ -129,4 +129,16 @@ func applyWorkflowThresholds(inputs map[string]interface{}, config model.Workflo
 	inputs[prefix+".cnv_bin_size"] = config.CNVBinSize
 	inputs[prefix+".cnv_dup_threshold"] = config.CNVDupThreshold
 	inputs[prefix+".cnv_del_threshold"] = config.CNVDelThreshold
+}
+
+func (s *WorkflowConfigService) WithDB(db *gorm.DB) *WorkflowConfigService {
+	s.db = db
+	return s
+}
+
+func (s *WorkflowConfigService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

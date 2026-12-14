@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/google/uuid"
@@ -17,6 +16,7 @@ import (
 // PipelineService handles organization-scoped custom pipelines and the four
 // immutable built-in WES pipelines.
 type PipelineService struct {
+	db *gorm.DB
 	repo      *repository.PipelineRepository
 	assets    *repository.DataAssetRepository
 	baselines *repository.CNVBaselineRepository
@@ -205,7 +205,7 @@ func (s *PipelineService) CreatePipeline(_ context.Context, req *model.PipelineC
 	if baseline != nil {
 		pipeline.CNVBaselineID = &baseline.ID
 	}
-	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+	if err := s.getDB().Transaction(func(tx *gorm.DB) error {
 		if e := lockPipelineBED(tx, pipeline); e != nil {
 			return e
 		}
@@ -306,7 +306,7 @@ func (s *PipelineService) UpdatePipeline(_ context.Context, id string, req *mode
 		pipeline.Status = req.Status
 	}
 	pipeline.UpdatedAt = time.Now()
-	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+	if err := s.getDB().Transaction(func(tx *gorm.DB) error {
 		if e := lockPipelineBED(tx, pipeline); e != nil {
 			return e
 		}
@@ -383,4 +383,16 @@ func (s *PipelineService) toResponse(pipeline *model.Pipeline, bed *model.DataAs
 		response.CNVBaseline = fmt.Sprintf("WES CNV基线_%s", pipeline.ReferenceGenome)
 	}
 	return response
+}
+
+func (s *PipelineService) WithDB(db *gorm.DB) *PipelineService {
+	s.db = db
+	return s
+}
+
+func (s *PipelineService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

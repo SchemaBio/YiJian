@@ -2,95 +2,69 @@ package model
 
 import (
 	"time"
+
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
 )
 
-type UploadFileType string
-
-const (
-	UploadFileTypeVCF         UploadFileType = "vcf"
-	UploadFileTypeFastqPaired UploadFileType = "fastq_paired"
-	UploadFileTypeFastqSingle UploadFileType = "fastq_single"
-	UploadFileTypeBed         UploadFileType = "bed"
-	UploadFileTypeOther       UploadFileType = "other"
-)
-
-type UploadProvider string
-
-const (
-	UploadProviderLocal UploadProvider = "local"
-	UploadProviderS3    UploadProvider = "s3"
-)
-
-type UploadJobStatus string
-
-const (
-	UploadJobStatusPending   UploadJobStatus = "pending"
-	UploadJobStatusUploading UploadJobStatus = "uploading"
-	UploadJobStatusCompleted UploadJobStatus = "completed"
-	UploadJobStatusFailed    UploadJobStatus = "failed"
-	UploadJobStatusDeleting  UploadJobStatus = "deleting"
-	UploadJobStatusDeleted   UploadJobStatus = "deleted"
+type (
+	UploadFileType  = coremodel.UploadFileType
+	UploadProvider  = coremodel.UploadProvider
+	UploadJobStatus = coremodel.UploadJobStatus
+	ReadType        = coremodel.ReadType
+	FileStatus      = coremodel.FileStatus
 )
 
 const (
-	DataUploadPolicyVersion = "saas-data-retention-v2"
-	BEDUploadPolicyVersion  = "saas-bed-storage-v1"
-	SaaSMaxUploadFileBytes  = int64(20) * 1024 * 1024 * 1024
+	UploadFileTypeVCF         = coremodel.UploadFileTypeVCF
+	UploadFileTypeFastqPaired = coremodel.UploadFileTypeFastqPaired
+	UploadFileTypeFastqSingle = coremodel.UploadFileTypeFastqSingle
+	UploadFileTypeBed         = coremodel.UploadFileTypeBed
+	UploadFileTypeOther       = coremodel.UploadFileTypeOther
 )
-
-type ReadType string
 
 const (
-	ReadTypeVCF    ReadType = "vcf"
-	ReadTypeRead1  ReadType = "read1"
-	ReadTypeRead2  ReadType = "read2"
-	ReadTypeSingle ReadType = "single"
-	ReadTypeBed    ReadType = "bed"
+	UploadProviderLocal = coremodel.UploadProviderLocal
+	UploadProviderS3    = coremodel.UploadProviderS3
 )
-
-type FileStatus string
 
 const (
-	FileStatusPending   FileStatus = "pending"
-	FileStatusUploading FileStatus = "uploading"
-	FileStatusCompleted FileStatus = "completed"
-	FileStatusFailed    FileStatus = "failed"
-	FileStatusMissing   FileStatus = "missing"
-	FileStatusDeleting  FileStatus = "deleting"
-	FileStatusDeleted   FileStatus = "deleted"
+	UploadJobStatusPending   = coremodel.UploadJobStatusPending
+	UploadJobStatusUploading = coremodel.UploadJobStatusUploading
+	UploadJobStatusCompleted = coremodel.UploadJobStatusCompleted
+	UploadJobStatusFailed    = coremodel.UploadJobStatusFailed
+	UploadJobStatusDeleting  = coremodel.UploadJobStatusDeleting
+	UploadJobStatusDeleted   = coremodel.UploadJobStatusDeleted
 )
 
-type UploadJob struct {
-	ID                         uint            `json:"-" gorm:"primaryKey"`
-	UUID                       string          `json:"id" gorm:"uniqueIndex;size:36;not null"`
-	UserID                     uint            `json:"user_id" gorm:"index;not null"`
-	ExternalOrgID              string          `json:"-" gorm:"size:100;index"` // optional external tenant reference (mirrors Task.ExternalOrgID)
-	SampleID                   string          `json:"sample_id" gorm:"size:36;index"`
-	InternalID                 string          `json:"internal_id,omitempty" gorm:"size:100;index"`
-	Name                       string          `json:"name" gorm:"size:255;not null"`
-	FileType                   UploadFileType  `json:"file_type" gorm:"size:50;not null"`
-	ReferenceGenome            string          `json:"reference_genome,omitempty" gorm:"size:20;index"`
-	Provider                   UploadProvider  `json:"provider" gorm:"size:20;not null;default:local"`
-	Status                     UploadJobStatus `json:"status" gorm:"size:20;not null;default:pending"`
-	UploadPolicyVersion        string          `json:"upload_policy_version,omitempty" gorm:"size:64"`
-	UploadPolicyAcknowledgedAt *time.Time      `json:"upload_policy_acknowledged_at,omitempty" gorm:"type:timestamptz"`
-	CreatedAt                  time.Time       `json:"created_at" gorm:"type:timestamptz"`
-	UpdatedAt                  time.Time       `json:"updated_at" gorm:"type:timestamptz"`
-}
+const (
+	DataUploadPolicyVersion = coremodel.DataUploadPolicyVersion
+	BEDUploadPolicyVersion  = coremodel.BEDUploadPolicyVersion
+	SaaSMaxUploadFileBytes  = coremodel.SaaSMaxUploadFileBytes
+)
 
-type UploadFile struct {
-	ID         uint       `json:"-" gorm:"primaryKey"`
-	UUID       string     `json:"id" gorm:"uniqueIndex;size:36;not null"`
-	JobID      uint       `json:"-" gorm:"index;not null"`
-	JobUUID    string     `json:"job_id" gorm:"size:36;index"`
-	FileName   string     `json:"file_name" gorm:"size:500;not null"`
-	StorageKey string     `json:"storage_key" gorm:"size:1000;not null"`
-	FileSize   int64      `json:"file_size" gorm:"default:0"`
-	ReadType   ReadType   `json:"read_type" gorm:"size:20;not null"`
-	Status     FileStatus `json:"status" gorm:"size:20;not null;default:pending"`
-	CreatedAt  time.Time  `json:"created_at" gorm:"type:timestamptz"`
-	UpdatedAt  time.Time  `json:"updated_at" gorm:"type:timestamptz"`
-}
+const (
+	ReadTypeVCF    = coremodel.ReadTypeVCF
+	ReadTypeRead1  = coremodel.ReadTypeRead1
+	ReadTypeRead2  = coremodel.ReadTypeRead2
+	ReadTypeSingle = coremodel.ReadTypeSingle
+	ReadTypeBed    = coremodel.ReadTypeBed
+)
+
+const (
+	FileStatusPending   = coremodel.FileStatusPending
+	FileStatusUploading = coremodel.FileStatusUploading
+	FileStatusCompleted = coremodel.FileStatusCompleted
+	FileStatusFailed    = coremodel.FileStatusFailed
+	FileStatusMissing   = coremodel.FileStatusMissing
+	FileStatusDeleting  = coremodel.FileStatusDeleting
+	FileStatusDeleted   = coremodel.FileStatusDeleted
+)
+
+// UploadJob and UploadFile are aliased directly to Octopus pkg/coremodel.
+type (
+	UploadJob  = coremodel.UploadJob
+	UploadFile = coremodel.UploadFile
+)
 
 type UploadJobCreateRequest struct {
 	SampleID                 string                 `json:"sample_id"`
@@ -156,40 +130,15 @@ type UploadFileCompleteRequest struct {
 }
 
 const (
-	MultipartThresholdBytes int64 = 64 * 1024 * 1024
-	MultipartPartSizeBytes  int64 = 32 * 1024 * 1024
+	MultipartThresholdBytes = coremodel.MultipartThresholdBytes
+	MultipartPartSizeBytes  = coremodel.MultipartPartSizeBytes
 )
 
-// UploadMultipartSession tracks one resumable object-store multipart upload.
-// UploadID and StorageKey are server-only values and are never serialized.
-type UploadMultipartSession struct {
-	ID          uint       `json:"-" gorm:"primaryKey"`
-	UUID        string     `json:"id" gorm:"uniqueIndex;size:36;not null"`
-	FileUUID    string     `json:"file_id" gorm:"size:36;index;not null"`
-	JobUUID     string     `json:"job_id" gorm:"size:36;index;not null"`
-	StorageKey  string     `json:"-" gorm:"size:1000;not null"`
-	UploadID    string     `json:"-" gorm:"size:500;not null"`
-	PartSize    int64      `json:"part_size" gorm:"not null"`
-	FileSize    int64      `json:"file_size" gorm:"not null"`
-	Status      string     `json:"status" gorm:"size:20;not null;default:active;index"`
-	CreatedAt   time.Time  `json:"created_at" gorm:"type:timestamptz"`
-	UpdatedAt   time.Time  `json:"updated_at" gorm:"type:timestamptz"`
-	CompletedAt *time.Time `json:"completed_at,omitempty" gorm:"type:timestamptz"`
-}
-
-func (UploadMultipartSession) TableName() string { return "upload_multipart_sessions" }
-
-type UploadMultipartPart struct {
-	ID          uint      `json:"-" gorm:"primaryKey"`
-	SessionUUID string    `json:"session_id" gorm:"size:36;uniqueIndex:upload_multipart_part;not null"`
-	PartNumber  int       `json:"part_number" gorm:"uniqueIndex:upload_multipart_part;not null"`
-	ETag        string    `json:"etag" gorm:"size:500;not null"`
-	Size        int64     `json:"size" gorm:"not null"`
-	CreatedAt   time.Time `json:"created_at" gorm:"type:timestamptz"`
-	UpdatedAt   time.Time `json:"updated_at" gorm:"type:timestamptz"`
-}
-
-func (UploadMultipartPart) TableName() string { return "upload_multipart_parts" }
+// UploadMultipartSession and UploadMultipartPart are aliased to Octopus pkg/coremodel.
+type (
+	UploadMultipartSession = coremodel.UploadMultipartSession
+	UploadMultipartPart    = coremodel.UploadMultipartPart
+)
 
 type MultipartInitResponse struct {
 	SessionID      string `json:"session_id"`
@@ -299,10 +248,4 @@ type UploadCapacityStats struct {
 	StalePending  int64 `json:"stale_pending"`
 }
 
-func (UploadJob) TableName() string {
-	return "upload_jobs"
-}
 
-func (UploadFile) TableName() string {
-	return "upload_files"
-}

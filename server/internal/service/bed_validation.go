@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"io"
 	"os"
@@ -126,7 +125,7 @@ func (s *DataAssetService) ValidateBED(ctx context.Context, id string, a model.O
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	claim := database.GetDB().WithContext(ctx).Model(&model.DataAsset{}).Where("id=? AND status=? AND (validation_status<>'validating' OR updated_at<?)", asset.ID, model.FileStatusCompleted, time.Now().Add(-time.Minute)).Updates(map[string]interface{}{"validation_status": "validating", "validation_code": ""})
+	claim := s.getDB().WithContext(ctx).Model(&model.DataAsset{}).Where("id=? AND status=? AND (validation_status<>'validating' OR updated_at<?)", asset.ID, model.FileStatusCompleted, time.Now().Add(-time.Minute)).Updates(map[string]interface{}{"validation_status": "validating", "validation_code": ""})
 	if claim.Error != nil {
 		return nil, claim.Error
 	}
@@ -135,7 +134,7 @@ func (s *DataAssetService) ValidateBED(ctx context.Context, id string, a model.O
 	}
 	code, status, hash, refHash := s.checkBED(ctx, asset)
 	now := time.Now().UTC()
-	if e = database.GetDB().Model(&model.DataAsset{}).Where("id=? AND status=? AND validation_status='validating'", asset.ID, model.FileStatusCompleted).Updates(map[string]interface{}{"validation_status": status, "validation_code": code, "validation_sha256": hash, "validation_reference_sha256": refHash, "validated_at": now}).Error; e != nil {
+	if e = s.getDB().Model(&model.DataAsset{}).Where("id=? AND status=? AND validation_status='validating'", asset.ID, model.FileStatusCompleted).Updates(map[string]interface{}{"validation_status": status, "validation_code": code, "validation_sha256": hash, "validation_reference_sha256": refHash, "validated_at": now}).Error; e != nil {
 		return nil, e
 	}
 	asset.ValidationStatus = status

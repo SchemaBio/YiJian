@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -34,7 +32,7 @@ func (s *TaskService) syncCNVBaselineOutput(task *model.Task, outputsJSON string
 	if outputPath == "" {
 		return
 	}
-	database.GetDB().Model(&model.CNVBaseline{}).
+	s.getDB().Model(&model.CNVBaseline{}).
 		Where("task_uuid = ?", task.UUID).
 		Updates(map[string]interface{}{"output_path": outputPath})
 }
@@ -127,7 +125,7 @@ func (s *TaskService) registerArchivedCNVBaseline(task *model.Task, reference st
 			return err
 		}
 	}
-	return database.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current model.Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("uuid", "execution_attempt_id").Where("uuid=? AND execution_attempt_id=?", task.UUID, task.ExecutionAttemptID).First(&current).Error; err != nil {
 			return fmt.Errorf("CNV baseline execution attempt is no longer current: %w", err)

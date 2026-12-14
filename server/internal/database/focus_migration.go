@@ -7,8 +7,11 @@ import (
 )
 
 // Run before AutoMigrate so legacy selection state is renamed, not replaced by defaults.
-func migrateFocusNames() error {
-	return DB.Transaction(func(tx *gorm.DB) error {
+func migrateFocusNames(db *gorm.DB) error {
+	if db == nil {
+		return fmt.Errorf("database not initialized")
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
 		// The legacy append-only trigger also rejects a schema migration. Take an
 		// exclusive lock and disable it only inside this atomic migration transaction.
 		var guarded bool

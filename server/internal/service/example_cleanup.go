@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -40,7 +38,7 @@ func validateExampleGrantPaths(g *model.ExampleDataGrant) error {
 
 func validateExampleAsset(ctx context.Context, asset *model.DataAsset) error {
 	var g model.ExampleDataGrant
-	if err := database.DB.WithContext(ctx).Where("org_id=? AND (read1_uuid=? OR read2_uuid=?)", asset.ExternalOrgID, asset.UUID, asset.UUID).First(&g).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).Where("org_id=? AND (read1_uuid=? OR read2_uuid=?)", asset.ExternalOrgID, asset.UUID, asset.UUID).First(&g).Error; err != nil {
 		return err
 	}
 	if err := validateExampleGrantPaths(&g); err != nil {

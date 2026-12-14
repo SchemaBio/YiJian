@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 )
@@ -157,7 +155,7 @@ func (s *ResultService) PrepareAssessmentEvidence(ctx context.Context, taskID, a
 		return nil, fmt.Errorf("invalid attempt")
 	}
 	var task model.Task
-	if err := database.DB.WithContext(ctx).Where("uuid=? AND execution_attempt_id=?", taskID, attempt).First(&task).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).Where("uuid=? AND execution_attempt_id=?", taskID, attempt).First(&task).Error; err != nil {
 		return nil, err
 	}
 	workspace, err := s.GetContext(ctx, &task)
@@ -281,7 +279,7 @@ func (s *ResultService) PrepareAssessmentEvidence(ctx context.Context, taskID, a
 	}
 	// Recheck before publication: a concurrent retry must not publish as current.
 	var current model.Task
-	if err := database.DB.WithContext(ctx).First(&current, "id=?", task.ID).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).First(&current, "id=?", task.ID).Error; err != nil {
 		return nil, err
 	}
 	if executionAttempt(&current) != attempt {

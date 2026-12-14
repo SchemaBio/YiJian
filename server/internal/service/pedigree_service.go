@@ -1,6 +1,7 @@
 package service
 
 import (
+	"gorm.io/gorm"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/google/uuid"
@@ -16,6 +16,7 @@ import (
 
 // PedigreeService handles pedigree business logic
 type PedigreeService struct {
+	db *gorm.DB
 	cfg        *config.Config
 	repo       *repository.PedigreeRepository
 	memberRepo *repository.PedigreeMemberRepository
@@ -159,7 +160,7 @@ func (s *PedigreeService) SetProband(pedigreeID, memberID string) (*model.Pedigr
 	}
 
 	// Update proband in transaction
-	tx := database.GetDB().Begin()
+	tx := s.getDB().Begin()
 	if tx.Error != nil {
 		return nil, tx.Error
 	}
@@ -463,4 +464,16 @@ func (s *PedigreeService) memberResponse(member *model.PedigreeMember) model.Ped
 		return response
 	}
 	return MemberToResponse(member)
+}
+
+func (s *PedigreeService) WithDB(db *gorm.DB) *PedigreeService {
+	s.db = db
+	return s
+}
+
+func (s *PedigreeService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/exampledata"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
@@ -26,6 +25,7 @@ import (
 )
 
 type ExampleDataService struct {
+	db *gorm.DB
 	cfg   *config.Config
 	clock func() time.Time
 }
@@ -58,7 +58,7 @@ func (s *ExampleDataService) Enqueue(ctx context.Context, in model.ExampleDataGr
 		return nil, errors.New("invalid template version")
 	}
 	var existing model.ExampleDataGrant
-	err := database.DB.WithContext(ctx).First(&existing, "org_id=?", in.OrgID).Error
+	err := s.getDB().WithContext(ctx).First(&existing, "org_id=?", in.OrgID).Error
 	if err == nil {
 		if existing.ID != in.ID || existing.UserID != in.UserID || existing.TemplateVersion != in.TemplateVersion || !existing.ApprovedAt.Equal(in.ApprovedAt) {
 			return nil, errors.New("grant identity conflict")
@@ -79,11 +79,11 @@ func (s *ExampleDataService) Enqueue(ctx context.Context, in model.ExampleDataGr
 	if expired {
 		grant.Status = "expired"
 	}
-	err = database.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&grant).Error
+	err = s.getDB().WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&grant).Error
 	if err != nil {
 		return nil, err
 	}
-	if err := database.DB.WithContext(ctx).First(&grant, "org_id=?", in.OrgID).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).First(&grant, "org_id=?", in.OrgID).Error; err != nil {
 		return nil, err
 	}
 	if grant.ID != in.ID || grant.UserID != in.UserID || grant.TemplateVersion != in.TemplateVersion || !grant.ApprovedAt.Equal(in.ApprovedAt) {
@@ -101,7 +101,7 @@ func (s *ExampleDataService) Start(ctx context.Context) {
 		defer tick.Stop()
 		for {
 			var grants []model.ExampleDataGrant
-			if database.DB.WithContext(ctx).Where("status NOT IN ? AND next_retry_at<=? AND (lease_until IS NULL OR lease_until<=?)", []string{"ready", "expired"}, time.Now(), time.Now()).Order("next_retry_at").Limit(5).Find(&grants).Error == nil {
+			if s.getDB().WithContext(ctx).Where("status NOT IN ? AND next_retry_at<=? AND (lease_until IS NULL OR lease_until<=?)", []string{"ready", "expired"}, time.Now(), time.Now()).Order("next_retry_at").Limit(5).Find(&grants).Error == nil {
 				for _, g := range grants {
 					s.process(ctx, g)
 				}
@@ -138,7 +138,7 @@ func (s *ExampleDataService) eligible(ctx context.Context, g model.ExampleDataGr
 func (s *ExampleDataService) process(parent context.Context, g model.ExampleDataGrant) {
 	lease := uuid.NewString()
 	until := time.Now().UTC().Add(5 * time.Minute)
-	claim := database.DB.WithContext(parent).Model(&model.ExampleDataGrant{}).Where("id=? AND status NOT IN ? AND (lease_until IS NULL OR lease_until<=?)", g.ID, []string{"ready", "expired"}, time.Now()).Updates(map[string]interface{}{"lease_id": lease, "lease_until": until, "status": "copying"})
+	claim := s.getDB().WithContext(parent).Model(&model.ExampleDataGrant{}).Where("id=? AND status NOT IN ? AND (lease_until IS NULL OR lease_until<=?)", g.ID, []string{"ready", "expired"}, time.Now()).Updates(map[string]interface{}{"lease_id": lease, "lease_until": until, "status": "copying"})
 	if claim.Error != nil || claim.RowsAffected != 1 {
 		return
 	}
@@ -157,7 +157,7 @@ func (s *ExampleDataService) process(parent context.Context, g model.ExampleData
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				r := database.DB.WithContext(ctx).Model(&model.ExampleDataGrant{}).Where("id=? AND lease_id=?", g.ID, lease).Update("lease_until", time.Now().UTC().Add(5*time.Minute))
+				r := s.getDB().WithContext(ctx).Model(&model.ExampleDataGrant{}).Where("id=? AND lease_id=?", g.ID, lease).Update("lease_until", time.Now().UTC().Add(5*time.Minute))
 				if r.Error != nil || r.RowsAffected != 1 {
 					cancel()
 					return
@@ -166,7 +166,7 @@ func (s *ExampleDataService) process(parent context.Context, g model.ExampleData
 		}
 	}()
 	status, code := s.provision(ctx, &g)
-	_ = database.DB.WithContext(parent).Model(&model.ExampleDataGrant{}).Where("id=? AND lease_id=? AND status<>?", g.ID, lease, "ready").Updates(map[string]interface{}{"status": status, "last_error": code, "lease_id": "", "lease_until": nil, "next_retry_at": time.Now().UTC().Add(time.Minute)}).Error
+	_ = s.getDB().WithContext(parent).Model(&model.ExampleDataGrant{}).Where("id=? AND lease_id=? AND status<>?", g.ID, lease, "ready").Updates(map[string]interface{}{"status": status, "last_error": code, "lease_id": "", "lease_until": nil, "next_retry_at": time.Now().UTC().Add(time.Minute)}).Error
 }
 
 func exampleDataPrefix(g *model.ExampleDataGrant) string {
@@ -195,7 +195,7 @@ func (s *ExampleDataService) provision(ctx context.Context, g *model.ExampleData
 		if store.purgePrefix(ctx, prefix) != nil || store.purgePrefix(ctx, exampleDataPrefix(g)) != nil {
 			return "failed", "cleanup_pending"
 		}
-		if database.DB.WithContext(ctx).Where("grant_id=?", g.ID).Delete(&model.ExampleDataObject{}).Error != nil {
+		if s.getDB().WithContext(ctx).Where("grant_id=?", g.ID).Delete(&model.ExampleDataObject{}).Error != nil {
 			return "failed", "cleanup_pending"
 		}
 		return "expired", ""
@@ -211,7 +211,7 @@ func (s *ExampleDataService) provision(ctx context.Context, g *model.ExampleData
 		return "paused", ""
 	}
 	var template model.ExampleTemplate
-	if database.DB.WithContext(ctx).First(&template, "version=?", g.TemplateVersion).Error != nil {
+	if s.getDB().WithContext(ctx).First(&template, "version=?", g.TemplateVersion).Error != nil {
 		return "failed", "template_unavailable"
 	}
 	var m exampledata.Manifest
@@ -286,10 +286,10 @@ func (s *ExampleDataService) provision(ctx context.Context, g *model.ExampleData
 
 func (s *ExampleDataService) copyObject(ctx context.Context, store *s3Storage, g *model.ExampleDataGrant, o exampledata.Object, target string) error {
 	row := model.ExampleDataObject{GrantID: g.ID, Path: o.Path, ObjectKey: target, SHA256: o.SHA256}
-	if err := database.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 		return err
 	}
-	if err := database.DB.WithContext(ctx).First(&row, "grant_id=? AND path=?", g.ID, o.Path).Error; err != nil {
+	if err := s.getDB().WithContext(ctx).First(&row, "grant_id=? AND path=?", g.ID, o.Path).Error; err != nil {
 		return err
 	}
 	if row.ObjectKey != target || row.SHA256 != o.SHA256 {
@@ -352,11 +352,11 @@ func (s *ExampleDataService) copyObject(ctx context.Context, store *s3Storage, g
 	if err := verify(); err != nil {
 		return err
 	}
-	return database.DB.WithContext(ctx).Model(&row).Update("verified_at", time.Now().UTC()).Error
+	return s.getDB().WithContext(ctx).Model(&row).Update("verified_at", time.Now().UTC()).Error
 }
 
 func (s *ExampleDataService) publish(ctx context.Context, g *model.ExampleDataGrant, m exampledata.Manifest, dir string) error {
-	return database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var locked model.ExampleDataGrant
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, "id=? AND lease_id=?", g.ID, g.LeaseID).Error; err != nil {
 			return err
@@ -452,4 +452,16 @@ func (s *ExampleDataService) publish(ctx context.Context, g *model.ExampleDataGr
 		}
 		return tx.Model(&locked).Updates(map[string]interface{}{"status": "ready", "lease_id": "", "lease_until": nil, "last_error": ""}).Error
 	})
+}
+
+func (s *ExampleDataService) WithDB(db *gorm.DB) *ExampleDataService {
+	s.db = db
+	return s
+}
+
+func (s *ExampleDataService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

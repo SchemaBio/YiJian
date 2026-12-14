@@ -1,30 +1,23 @@
 package model
 
-import "time"
+import (
+	"time"
 
-// ProjectStatus represents the status of a project
-type ProjectStatus string
+	"github.com/SchemaBio/Octopus/pkg/coremodel"
+)
+
+// ProjectStatus and Project are aliased to Octopus pkg/coremodel.
+type ProjectStatus = coremodel.ProjectStatus
 
 const (
-	ProjectStatusActive    ProjectStatus = "active"    // 进行中
-	ProjectStatusCompleted ProjectStatus = "completed" // 已完成
-	ProjectStatusArchived  ProjectStatus = "archived"  // 已归档
-	ProjectStatusCancelled ProjectStatus = "cancelled" // 已取消
+	ProjectStatusActive    = coremodel.ProjectStatusActive    // 进行中
+	ProjectStatusCompleted = coremodel.ProjectStatusCompleted // 已完成
+	ProjectStatusArchived  = coremodel.ProjectStatusArchived  // 已归档
+	ProjectStatusCancelled = coremodel.ProjectStatusCancelled // 已取消
 )
 
 // Project represents a batch/project containing multiple samples
-type Project struct {
-	ExternalOrgID string        `json:"-" gorm:"size:100;not null;default:'';index"`
-	ID            uint          `json:"id" gorm:"primaryKey"`
-	ProjectCode   string        `json:"project_code" gorm:"uniqueIndex;size:50;not null"` // 项目编号
-	ProjectName   string        `json:"project_name" gorm:"size:100;not null"`            // 项目名称
-	Description   string        `json:"description" gorm:"type:text"`                     // 项目描述
-	Panel         string        `json:"panel" gorm:"size:50"`                             // 分析 Panel (e.g., germline-wes, somatic-panel)
-	Status        ProjectStatus `json:"status" gorm:"size:20;default:active"`             // 项目状态
-	CreatedBy     uint          `json:"created_by" gorm:"index"`                          // 创建人ID
-	CreatedAt     time.Time     `json:"created_at" gorm:"autoCreateTime;type:timestamptz"`
-	UpdatedAt     time.Time     `json:"updated_at" gorm:"autoUpdateTime;type:timestamptz"`
-}
+type Project = coremodel.Project
 
 // ProjectCreateRequest is the request body for creating a project
 type ProjectCreateRequest struct {
@@ -86,7 +79,4 @@ type ProjectSummaryResponse struct {
 	FailedTasks       int             `json:"failed_tasks"`
 }
 
-// TableName specifies the table name for Project
-func (Project) TableName() string {
-	return "projects"
-}
+

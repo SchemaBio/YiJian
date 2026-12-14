@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 )
@@ -142,7 +141,7 @@ func syncDownloadUsage(ctx context.Context, cfg *config.Config, search func(cont
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
-	return database.DB.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+	return resolveDB(nil).WithContext(ctx).Connection(func(conn *gorm.DB) error {
 		// Connection gives an initialized handle. Each operation needs a fresh
 		// statement so ErrRecordNotFound and WHERE clauses cannot poison writes.
 		conn = conn.Session(&gorm.Session{NewDB: true})
@@ -196,7 +195,7 @@ func syncDownloadUsage(ctx context.Context, cfg *config.Config, search func(cont
 						if entry.KeyID == "" || entry.KeyID == "-" {
 							continue
 						}
-						if err := ingestDownloadLog(ctx, database.DB, entry); err != nil {
+						if err := ingestDownloadLog(ctx, resolveDB(nil), entry); err != nil {
 							return err
 						}
 					}

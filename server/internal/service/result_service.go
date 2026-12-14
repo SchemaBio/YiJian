@@ -1,6 +1,7 @@
 package service
 
 import (
+	"gorm.io/gorm"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 // ResultService handles result business logic
 type ResultService struct {
+	db *gorm.DB
 	engineOnce      sync.Once
 	engine          *resultengine.Engine
 	cfg             *config.Config
@@ -321,4 +323,16 @@ func splitCSV(value string) []string {
 
 func (s *ResultService) FocusVariantWithEvent(ctx context.Context, task *model.Task, kind, id string, focused bool, actorID uint, email string) (*repository.FocusMutation, error) {
 	return s.repo.FocusVariantWithEvent(task, kind, id, focused, actorID, email)
+}
+
+func (s *ResultService) WithDB(db *gorm.DB) *ResultService {
+	s.db = db
+	return s
+}
+
+func (s *ResultService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

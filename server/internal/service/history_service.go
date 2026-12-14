@@ -1,6 +1,7 @@
 package service
 
 import (
+	"gorm.io/gorm"
 	"context"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
@@ -10,6 +11,7 @@ import (
 
 // HistoryService handles history business logic
 type HistoryService struct {
+	db *gorm.DB
 	cfg  *config.Config
 	repo *repository.HistoryRepository
 }
@@ -48,4 +50,16 @@ func (s *HistoryService) GetGroupedMTVariants(ctx context.Context, query *model.
 
 func (s *HistoryService) GetGroupedUPDRegions(ctx context.Context, query *model.HistoryListQuery) ([]model.GroupedUPDRegion, int64, error) {
 	return s.repo.GetGroupedUPDRegionsFromEvents(query)
+}
+
+func (s *HistoryService) WithDB(db *gorm.DB) *HistoryService {
+	s.db = db
+	return s
+}
+
+func (s *HistoryService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

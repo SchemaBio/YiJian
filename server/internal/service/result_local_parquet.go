@@ -14,8 +14,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -148,7 +146,7 @@ func (s *ResultService) ensureLocalParquetDataset(ctx context.Context, task *mod
 	id := hex.EncodeToString(identity[:])
 	version := fmt.Sprintf("%x", sha256.Sum256(append(manifest, []byte(fmt.Sprintf("|%s|%d|%d", source, info.Size(), info.ModTime().UnixNano()))...)))
 	var current model.ResultDataset
-	err = database.DB.WithContext(ctx).Where("id=?", id).First(&current).Error
+	err = s.getDB().WithContext(ctx).Where("id=?", id).First(&current).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
@@ -225,7 +223,7 @@ func (s *ResultService) ensureLocalParquetDataset(ctx context.Context, task *mod
 	item := model.ResultDataset{ID: id, TenantID: tenant, TaskUUID: task.UUID, ExecutionAttemptID: attempt, Table: table,
 		ObjectKey: filepath.Base(source), ObjectSHA256: objectHash, ManifestVersion: version, SourceSize: written,
 		SourceLastModified: info.ModTime(), FieldsJSON: "[]", ExpectedRows: expected, DataVersion: objectHash, CreatedAt: time.Now().UTC()}
-	err = database.DB.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "task_uuid"}, {Name: "execution_attempt_id"}, {Name: "table"}},
+	err = s.getDB().WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "task_uuid"}, {Name: "execution_attempt_id"}, {Name: "table"}},
 		DoUpdates: clause.AssignmentColumns([]string{"object_key", "object_sha256", "manifest_version", "source_size", "source_last_modified", "fields_json", "expected_rows", "rows", "data_version", "automatic_assessment_profile", "automatic_assessment_ready", "created_at"})}).Create(&item).Error
 	return &item, err
 }

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	octtask "github.com/SchemaBio/Octopus/pkg/taskengine"
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/middleware"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
@@ -20,15 +20,21 @@ import (
 
 type TaskHandler struct {
 	cfg       *config.Config
+	db        *gorm.DB
 	svc       *service.TaskService
 	sampleSvc *service.SampleService
 	taskRepo  *repository.TaskRepository
 }
 
 func NewTaskHandler(cfg *config.Config) *TaskHandler {
+	return NewTaskHandlerWithDeps(cfg, nil, nil)
+}
+
+func NewTaskHandlerWithDeps(cfg *config.Config, db *gorm.DB, engine *octtask.Engine) *TaskHandler {
 	return &TaskHandler{
 		cfg:       cfg,
-		svc:       service.NewTaskService(cfg),
+		db:        db,
+		svc:       service.NewTaskServiceWithDeps(cfg, db, engine),
 		sampleSvc: service.NewSampleService(cfg),
 		taskRepo:  repository.NewTaskRepository(),
 	}
@@ -259,7 +265,7 @@ func (h *TaskHandler) GetTaskStats(c *gin.Context) {
 		return taskDashboardScope(db, userID, orgID, hasOrg, isSuperAdmin)
 	}
 
-	db := database.GetDB()
+	db := resolveDB(h.db)
 
 	// Status distribution (all time) + total in one grouped query.
 	statuses := []model.TaskStatus{

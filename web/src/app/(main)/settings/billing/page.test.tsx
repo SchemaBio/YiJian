@@ -9,6 +9,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/components/support/SupportDialog', () => ({ SupportDialog: () => null }));
 vi.mock('@/lib/runtime-config', () => ({ getRuntimeBackendFlavor: () => 'squid' }));
 vi.mock('@/lib/billing', () => ({
+  BILLING_UPDATED_EVENT: 'schema:billing-updated',
+  notifyBillingUpdated: vi.fn(),
   billingReferenceTaskId: (id: string) => id,
   getBillingBalance: vi.fn(async () => ({ balance: 100 })),
   getBillingConfig: vi.fn(async () => ({ credits_per_minute: 1, credit_rate_multiplier: 1, min_balance: 0, download_credits: 1 })),

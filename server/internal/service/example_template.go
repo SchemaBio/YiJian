@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/exampledata"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -32,7 +31,7 @@ func ActivateExampleTemplate(ctx context.Context, cfg *config.Config, version st
 	if !cfg.IsSaaS() {
 		return errors.New("example templates are SaaS-only")
 	}
-	return database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return resolveDB(nil).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if version == "" {
 			return tx.Where("id=?", 1).Delete(&model.ExampleTemplateActive{}).Error
 		}
@@ -48,7 +47,7 @@ func MigrateExampleData(cfg *config.Config) error {
 	if !cfg.IsSaaS() {
 		return nil
 	}
-	return database.DB.AutoMigrate(&model.ExampleTemplate{}, &model.ExampleTemplateActive{}, &model.ExampleDataGrant{}, &model.ExampleDataObject{})
+	return resolveDB(nil).AutoMigrate(&model.ExampleTemplate{}, &model.ExampleTemplateActive{}, &model.ExampleDataGrant{}, &model.ExampleDataObject{})
 }
 
 func exampleAvailable(cfg *config.Config) bool {
@@ -85,7 +84,7 @@ func ExampleTemplate(ctx context.Context, cfg *config.Config, version string) (E
 	if version == "" {
 		info.Reason = "template_missing"
 		var active model.ExampleTemplateActive
-		if err := database.DB.WithContext(ctx).First(&active, 1).Error; err != nil {
+		if err := resolveDB(nil).WithContext(ctx).First(&active, 1).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return info, nil
 			}
@@ -95,7 +94,7 @@ func ExampleTemplate(ctx context.Context, cfg *config.Config, version string) (E
 	}
 	var t model.ExampleTemplate
 	info.Reason = "template_missing"
-	if err := database.DB.WithContext(ctx).First(&t, "version=?", version).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).First(&t, "version=?", version).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return info, nil
 		}
@@ -137,7 +136,7 @@ func PublishExampleTemplate(ctx context.Context, cfg *config.Config, root string
 	if err != nil {
 		return err
 	}
-	return database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return resolveDB(nil).WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "example-template:"+m.Version).Error; err != nil {
 			return err
 		}
@@ -226,18 +225,18 @@ func ExportExampleTemplate(ctx context.Context, cfg *config.Config, sampleID, ta
 	}
 	var sample model.Sample
 	var task model.Task
-	if err := database.DB.WithContext(ctx).Where("uuid=?", sampleID).First(&sample).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).Where("uuid=?", sampleID).First(&sample).Error; err != nil {
 		return m, err
 	}
-	if err := database.DB.WithContext(ctx).Where("uuid=? AND sample_id=? AND external_org_id=? AND status=?", taskID, sampleID, sample.ExternalOrgID, model.TaskStatusCompleted).First(&task).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).Where("uuid=? AND sample_id=? AND external_org_id=? AND status=?", taskID, sampleID, sample.ExternalOrgID, model.TaskStatusCompleted).First(&task).Error; err != nil {
 		return m, err
 	}
 	var link model.SampleDataLink
-	if err := database.DB.WithContext(ctx).Where("sample_id=? AND external_org_id=?", sample.ID, sample.ExternalOrgID).Order("match_mode DESC").First(&link).Error; err != nil {
+	if err := resolveDB(nil).WithContext(ctx).Where("sample_id=? AND external_org_id=?", sample.ID, sample.ExternalOrgID).Order("match_mode DESC").First(&link).Error; err != nil {
 		return m, err
 	}
 	var reads []model.DataAsset
-	if err := database.DB.WithContext(ctx).Where("id IN ? AND external_org_id=? AND status=? AND expires_at>?", []uint{link.Read1AssetID, link.Read2AssetID}, sample.ExternalOrgID, model.FileStatusCompleted, time.Now().UTC()).Find(&reads).Error; err != nil || len(reads) != 2 {
+	if err := resolveDB(nil).WithContext(ctx).Where("id IN ? AND external_org_id=? AND status=? AND expires_at>?", []uint{link.Read1AssetID, link.Read2AssetID}, sample.ExternalOrgID, model.FileStatusCompleted, time.Now().UTC()).Find(&reads).Error; err != nil || len(reads) != 2 {
 		return m, errors.New("source read pair unavailable")
 	}
 	m = exampledata.Manifest{Version: version, SampleID: sample.InternalID, ReferenceGenome: TaskReferenceGenome(&task), Pipeline: task.Template, PipelineVersion: task.PipelineVersion, Sample: exampledata.Sample{Gender: string(sample.Gender), Age: sample.Age, SampleType: string(sample.SampleType), ClinicalDiagnosis: sample.ClinicalDiagnosis, HPOTerms: json.RawMessage(sample.HPOTerms)}}

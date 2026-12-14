@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/SchemaBio/YiJian/server/internal/repository"
 	"github.com/google/uuid"
@@ -28,6 +27,7 @@ func isSampleInternalIDConflict(err error) bool {
 
 // SampleService handles sample business logic
 type SampleService struct {
+	db *gorm.DB
 	cfg            *config.Config
 	repo           *repository.SampleRepository
 	uploadJobRepo  *repository.UploadJobRepository
@@ -201,7 +201,7 @@ func (s *SampleService) LinkDataAssets(ctx context.Context, id string, req *mode
 		return nil, fmt.Errorf("Read1 and Read2 assets have incompatible read types")
 	}
 
-	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().Transaction(func(tx *gorm.DB) error {
 		var locked model.Sample
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, sample.ID).Error; err != nil {
 			return err
@@ -327,7 +327,7 @@ func (s *SampleService) ClearMatchedPair(ctx context.Context, id string, actor m
 	if err != nil {
 		return nil, err
 	}
-	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().Transaction(func(tx *gorm.DB) error {
 		var locked model.Sample
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&locked, sample.ID).Error; err != nil {
 			return err
@@ -414,7 +414,7 @@ func (s *SampleService) DeleteSample(ctx context.Context, id string, actor model
 	if err != nil {
 		return err
 	}
-	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+	return s.getDB().Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("sample_id = ?", sample.ID).Delete(&model.SampleDataLink{}).Error; err != nil {
 			return err
 		}
@@ -475,4 +475,16 @@ func parseClinicalDiagnosis(s string) model.ClinicalDiagnosisInfo {
 	return model.ClinicalDiagnosisInfo{
 		MainDiagnosis: s,
 	}
+}
+
+func (s *SampleService) WithDB(db *gorm.DB) *SampleService {
+	s.db = db
+	return s
+}
+
+func (s *SampleService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }

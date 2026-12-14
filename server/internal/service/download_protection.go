@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -22,7 +21,7 @@ func MigrateDownloadProtection(cfg *config.Config) error {
 	if !cfg.IsSaaS() {
 		return nil
 	}
-	return database.DB.AutoMigrate(&model.DownloadIssuance{}, &model.DownloadUsageEvent{}, &model.DownloadUsageSync{}, &model.DownloadNetworkRequest{}, &model.DownloadProtectionEvent{})
+	return resolveDB(nil).AutoMigrate(&model.DownloadIssuance{}, &model.DownloadUsageEvent{}, &model.DownloadUsageSync{}, &model.DownloadNetworkRequest{}, &model.DownloadProtectionEvent{})
 }
 
 func downloadHash(value string) string {
@@ -214,7 +213,7 @@ func (s *ResultDownloadService) RequestNetwork(ctx context.Context, task *model.
 		return nil, err
 	}
 	var request model.DownloadNetworkRequest
-	err = database.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var q model.ResultDownload
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND task_uuid = ? AND attempt_id = ? AND user_id = ? AND org_id = ?", id, task.UUID, task.ExecutionAttemptID, actor.UserID, actor.OrgID).First(&q).Error; err != nil {
 			return errors.New("download_grant_not_found")

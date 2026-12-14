@@ -237,6 +237,7 @@ run_host_service() {
   export -n DEFAULT_ADMIN_PASSWORD SEPIIDA_QUERY_KEY SEPIIDA_AGENT_KEY
   export -n AI_ASSISTANCE_TOKEN AI_ASSISTANCE_MASTER_KEY
   if [ "$service" = octopus ]; then
+    export SCHEMABIO_PRODUCT="${SCHEMABIO_PRODUCT:-germline}"
     export SERVER_PORT="${OCTOPUS_PORT:-8080}"
     export GIN_MODE="$OCTOPUS_GIN_MODE"
     export ALLOW_INSECURE_DEV="$OCTOPUS_ALLOW_INSECURE_DEV"
@@ -324,9 +325,16 @@ stop_host_service() {
 }
 
 install_host_services() {
-  local octopus_binary="${OCTOPUS_BINARY:-$GENERATED_DIR/octopus}"
+  local octopus_binary="${YIJIAN_SERVER_BINARY:-${OCTOPUS_BINARY:-}}"
+  if [ -z "$octopus_binary" ]; then
+    if [ -x "$GENERATED_DIR/yijian-server" ]; then
+      octopus_binary="$GENERATED_DIR/yijian-server"
+    else
+      octopus_binary="$GENERATED_DIR/octopus"
+    fi
+  fi
   local agent_binary="${SEPIIDA_AGENT_BINARY:-$(command -v sepiida-agent || true)}"
-  [ -x "$octopus_binary" ] || die "install an Octopus Release binary at $octopus_binary or set OCTOPUS_BINARY"
+  [ -x "$octopus_binary" ] || die "install a YiJian server binary at $GENERATED_DIR/yijian-server (or $GENERATED_DIR/octopus) or set YIJIAN_SERVER_BINARY"
   [ -n "$agent_binary" ] && [ -x "$agent_binary" ] || die "install sepiida-agent on PATH or set SEPIIDA_AGENT_BINARY"
   docker info >/dev/null || die "the current user must have access to the host Docker engine"
 

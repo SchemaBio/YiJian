@@ -2,18 +2,31 @@ package repository
 
 import (
 	"errors"
-	"github.com/SchemaBio/YiJian/server/internal/database"
+
 	"github.com/SchemaBio/YiJian/server/internal/model"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-type CNVBaselineRepository struct{}
+type CNVBaselineRepository struct {
+	db *gorm.DB
+}
 
-func NewCNVBaselineRepository() *CNVBaselineRepository { return &CNVBaselineRepository{} }
+func NewCNVBaselineRepository() *CNVBaselineRepository { return NewCNVBaselineRepositoryWithDB(nil) }
+
+func NewCNVBaselineRepositoryWithDB(db *gorm.DB) *CNVBaselineRepository {
+	return &CNVBaselineRepository{db: db}
+}
+
+func (r *CNVBaselineRepository) getDB() *gorm.DB {
+	if r != nil && r.db != nil {
+		return r.db
+	}
+	return resolveDB(nil)
+}
 
 func (r *CNVBaselineRepository) Create(baseline *model.CNVBaseline, pairs []model.CNVBaselineReadPair) error {
-	return database.GetDB().Transaction(func(tx *gorm.DB) error {
+	return r.getDB().Transaction(func(tx *gorm.DB) error {
 		var bed model.DataAsset
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bed, baseline.BEDAssetID).Error; err != nil {
 			return err
@@ -35,7 +48,7 @@ func (r *CNVBaselineRepository) Create(baseline *model.CNVBaseline, pairs []mode
 }
 
 func (r *CNVBaselineRepository) List(actor model.OverlayActor) ([]model.CNVBaseline, error) {
-	db := database.GetDB().Model(&model.CNVBaseline{})
+	db := r.getDB().Model(&model.CNVBaseline{})
 	if actor.SharedInstance {
 		db = db.Where("COALESCE(external_org_id, '') = ''")
 	} else if actor.Role != string(model.SystemRoleSuperAdmin) {
@@ -51,7 +64,7 @@ func (r *CNVBaselineRepository) List(actor model.OverlayActor) ([]model.CNVBasel
 }
 
 func (r *CNVBaselineRepository) FindScopedByUUID(uuid string, actor model.OverlayActor) (*model.CNVBaseline, error) {
-	db := database.GetDB().Where("uuid = ?", uuid)
+	db := r.getDB().Where("uuid = ?", uuid)
 	if actor.SharedInstance {
 		db = db.Where("COALESCE(external_org_id, '') = ''")
 	} else if actor.Role != string(model.SystemRoleSuperAdmin) {
@@ -70,7 +83,7 @@ func (r *CNVBaselineRepository) FindScopedByUUID(uuid string, actor model.Overla
 
 func (r *CNVBaselineRepository) FindByID(id uint) (*model.CNVBaseline, error) {
 	var baseline model.CNVBaseline
-	if err := database.GetDB().First(&baseline, id).Error; err != nil {
+	if err := r.getDB().First(&baseline, id).Error; err != nil {
 		return nil, err
 	}
 	return &baseline, nil
@@ -78,6 +91,6 @@ func (r *CNVBaselineRepository) FindByID(id uint) (*model.CNVBaseline, error) {
 
 func (r *CNVBaselineRepository) FindPairs(baselineID uint) ([]model.CNVBaselineReadPair, error) {
 	var pairs []model.CNVBaselineReadPair
-	err := database.GetDB().Where("baseline_id = ?", baselineID).Order("pair_index").Find(&pairs).Error
+	err := r.getDB().Where("baseline_id = ?", baselineID).Order("pair_index").Find(&pairs).Error
 	return pairs, err
 }

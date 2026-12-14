@@ -1,7 +1,6 @@
 package repository
 
 import (
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"gorm.io/gorm"
 )
 
@@ -10,11 +9,21 @@ type Repository[T any] struct {
 	db *gorm.DB
 }
 
-// NewRepository creates a new repository for the given type
+// NewRepository creates a new repository for the given type.
 func NewRepository[T any]() *Repository[T] {
+	return NewRepositoryWithDB[T](nil)
+}
+
+// NewRepositoryWithDB creates a repository bound to an explicit *gorm.DB.
+func NewRepositoryWithDB[T any](db *gorm.DB) *Repository[T] {
 	return &Repository[T]{
-		db: database.GetDB(),
+		db: resolveDB(db),
 	}
+}
+
+// WithDB returns a shallow clone bound to db.
+func (r *Repository[T]) WithDB(db *gorm.DB) *Repository[T] {
+	return &Repository[T]{db: resolveDB(db)}
 }
 
 // Create inserts a new record

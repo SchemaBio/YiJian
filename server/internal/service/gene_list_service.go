@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"github.com/SchemaBio/YiJian/server/internal/database"
 	"gorm.io/gorm"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 
 // GeneListService handles gene list business logic
 type GeneListService struct {
+	db *gorm.DB
 	cfg  *config.Config
 	repo *repository.GeneListRepository
 }
@@ -85,7 +85,7 @@ func (s *GeneListService) Create(req *model.GeneListCreateRequest, userID uint, 
 	}
 	geneList.SetGenes(req.Genes)
 
-	if err := database.GetDB().Transaction(func(tx *gorm.DB) error {
+	if err := s.getDB().Transaction(func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&model.GeneList{}).Where("external_org_id=? AND (? <> '' OR created_by=?) AND lower(name)=lower(?)", a.OrgID, a.OrgID, a.UserID, req.Name).Count(&count).Error; err != nil {
 			return err
@@ -140,7 +140,7 @@ func (s *GeneListService) Update(id string, req *model.GeneListUpdateRequest, ac
 	if g.Name == "" || len(g.Name) > 200 {
 		return nil, errors.New("invalid gene list name")
 	}
-	err = database.GetDB().Transaction(func(tx *gorm.DB) error {
+	err = s.getDB().Transaction(func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&model.GeneList{}).Where("id<>? AND external_org_id=? AND (? <> '' OR created_by=?) AND lower(name)=lower(?)", id, g.ExternalOrgID, g.ExternalOrgID, g.CreatedBy, g.Name).Count(&count).Error; err != nil {
 			return err
@@ -194,7 +194,7 @@ func (s *GeneListService) Publish(id string, a model.OverlayActor, expected uint
 	if a.OrgID == "" || g.ExternalOrgID != "" || !a.ResourceMaintenance(g.CreatedBy) {
 		return nil, ErrResourceForbidden
 	}
-	res := database.GetDB().Model(&model.GeneList{}).Where("id=? AND external_org_id='' AND revision=?", id, expected).Updates(map[string]interface{}{"external_org_id": a.OrgID, "revision": gorm.Expr("revision+1")})
+	res := s.getDB().Model(&model.GeneList{}).Where("id=? AND external_org_id='' AND revision=?", id, expected).Updates(map[string]interface{}{"external_org_id": a.OrgID, "revision": gorm.Expr("revision+1")})
 	if res.Error != nil {
 		return nil, res.Error
 	}
@@ -209,4 +209,16 @@ func (s *GeneListService) Publish(id string, a model.OverlayActor, expected uint
 
 func (s *GeneListService) GetScoped(id string, a model.OverlayActor) (*model.GeneList, error) {
 	return s.repo.FindScopedByStringID(id, a)
+}
+
+func (s *GeneListService) WithDB(db *gorm.DB) *GeneListService {
+	s.db = db
+	return s
+}
+
+func (s *GeneListService) getDB() *gorm.DB {
+	if s != nil && s.db != nil {
+		return s.db
+	}
+	return resolveDB(nil)
 }
