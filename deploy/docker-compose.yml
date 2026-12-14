@@ -1,4 +1,4 @@
-# Supporting services for the native Octopus deployment.
+# SchemaBio YiJian single-image self-hosted deployment.
 # Load .generated/runtime.env as the second --env-file for credentials.
 # Keep the project name stable to keep using the same named data volumes.
 name: schemabio-yijian
@@ -40,7 +40,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
 
-  # Internal service. Keep the token and master key paired with Octopus.
+  # Internal service. Keep the token and master key paired with YiJian.
   sepilens:
     image: schemabio/sepilens:latest
     restart: unless-stopped
@@ -56,15 +56,70 @@ services:
       retries: 12
       start_period: 10s
 
+  # Unified single-port YiJian container: Go yijian-server owns :3000 (serving /api/* and
+  # /health directly) and reverse-proxies UI traffic to internal Next.js (127.0.0.1:3001).
   yijian:
-    image: schemabio/yijian:latest
+    image: ${YIJIAN_IMAGE:-schemabio/yijian:latest}
     restart: unless-stopped
+    group_add:
+      - "${DOCKER_GID:-0}"
+    working_dir: ${DATA_ROOT:-./data}/output
     environment:
-      YIJIAN_API_URL: ${YIJIAN_BROWSER_API_URL:-http://localhost:${OCTOPUS_PORT:-8080}/api}
-      YIJIAN_SERVER_API_URL: http://host.docker.internal:${OCTOPUS_PORT:-8080}/api
+      YIJIAN_RUN_MODE: all
+      SCHEMABIO_PRODUCT: germline
+      PORT: "3000"
+      WEB_INTERNAL_PORT: "3001"
+      GIN_MODE: ${OCTOPUS_GIN_MODE:-debug}
+      ALLOW_INSECURE_DEV: ${OCTOPUS_ALLOW_INSECURE_DEV:-true}
+      CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:${YIJIAN_PORT:-3000}}
+      DB_DRIVER: postgres
+      DB_DSN: "host=postgres user=octopus password=${OCTOPUS_DB_PASSWORD:?run deploy.sh init} dbname=octopus port=5432 sslmode=disable TimeZone=Asia/Shanghai"
+      OUTPUT_DIR: ${DATA_ROOT:-./data}/output
+      TEMPLATE_DIR: ${WORKFLOW_HOST_DIR:-./workflows}
+      WORKFLOW_REFERENCE_DIR: ${WORKFLOW_REFERENCE_DIR:-./database}
+      ARCHIVE_DIR: ${DATA_ROOT:-./data}/archive
+      ARCHIVE_CLEANUP: ${ARCHIVE_CLEANUP:-false}
+      DEFAULT_EXECUTOR: ${DEFAULT_EXECUTOR:-local}
+      MINIWDL_PATH: /opt/miniwdl/bin/miniwdl
+      DOCKER_CONFIG: ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}
+      MINIWDL__DOCKER_SWARM__AUTO_INIT: "true"
+      STORAGE_PROVIDER: local
+      STORAGE_LOCAL_DIR: ${DATA_ROOT:-./data}/uploads
+      UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-20480}
+      DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-0}
+      SEPIIDA_ENABLED: "true"
+      SEPIIDA_URL: http://sepiida-server:9090
+      SEPIIDA_QUERY_KEY: ${SEPIIDA_QUERY_KEY:?run deploy.sh init}
+      AI_ASSISTANCE_BASE_URL: http://sepilens:8080
+      AI_ASSISTANCE_TOKEN: ${AI_ASSISTANCE_TOKEN:?run deploy.sh init}
+      AI_ASSISTANCE_MASTER_KEY: ${AI_ASSISTANCE_MASTER_KEY:?run deploy.sh init}
+      IGV_HG19_FASTA_PATH: ${IGV_HG19_FASTA_PATH:-}
+      IGV_HG38_FASTA_PATH: ${IGV_HG38_FASTA_PATH:-}
+      IGV_REFERENCE_PROXY_BASE_URL: ${IGV_REFERENCE_PROXY_BASE_URL:-}
+      PARQUET_ENABLED: ${PARQUET_ENABLED:-true}
+      PARQUET_CACHE_DIR: ${PARQUET_CACHE_DIR:-${DATA_ROOT:-./data}/parquet-cache}
+      JWT_SECRET: ${OCTOPUS_JWT_SECRET:?run deploy.sh init}
+      JWT_COOKIE_SECURE: ${OCTOPUS_COOKIE_SECURE:-false}
+      CREATE_DEFAULT_ADMIN: "true"
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@schemabio.local}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?run deploy.sh init}
+      EXTERNAL_AUTH_ENABLED: "false"
+      OVERLAY_ENABLED: "false"
+      YIJIAN_API_URL: ${YIJIAN_BROWSER_API_URL:-/api}
+      YIJIAN_SERVER_API_URL: http://127.0.0.1:3000/api
       YIJIAN_DEFAULT_LOCALE: ${YIJIAN_DEFAULT_LOCALE:-zh-CN}
-    ports: ["127.0.0.1:${YIJIAN_PORT:-3000}:3000"]
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_ROOT:-./data}:${DATA_ROOT:-./data}
+      - ${WORKFLOW_HOST_DIR:-./workflows}:${WORKFLOW_HOST_DIR:-./workflows}
+      - ${WORKFLOW_REFERENCE_DIR:-./database}:${WORKFLOW_REFERENCE_DIR:-./database}:ro
+      - ${PARQUET_CACHE_DIR:-${DATA_ROOT:-./data}/parquet-cache}:${PARQUET_CACHE_DIR:-${DATA_ROOT:-./data}/parquet-cache}
+      - ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}:${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}:ro
+    ports:
+      - "127.0.0.1:${YIJIAN_PORT:-3000}:3000"
+    depends_on:
+      postgres: {condition: service_healthy}
+      sepiida-server: {condition: service_started}
 
 # Persistent databases. A normal compose down preserves these volumes.
 volumes:

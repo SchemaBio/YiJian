@@ -99,10 +99,14 @@ resolve_paths() {
   WORKFLOW_HOST_DIR="$(realpath "${WORKFLOW_HOST_DIR:-$DEPLOY_DIR/workflows}")"
   INSTALL_ROOT="${INSTALL_ROOT:-$GENERATED_DIR/host}"
   DATA_ROOT="${DATA_ROOT:-$DEPLOY_DIR/data}"
-  if [ -z "${MINIWDL_PATH:-}" ]; then
-    MINIWDL_PATH="$(command -v miniwdl || true)"
+  if [ -z "${DOCKER_GID:-}" ]; then
+    if [ -S /var/run/docker.sock ]; then
+      DOCKER_GID="$(stat -c '%g' /var/run/docker.sock 2>/dev/null || echo 0)"
+    else
+      DOCKER_GID=0
+    fi
   fi
-  export WORKFLOW_HOST_DIR INSTALL_ROOT DATA_ROOT MINIWDL_PATH
+  export WORKFLOW_HOST_DIR INSTALL_ROOT DATA_ROOT DOCKER_GID
 }
 
 resolve_igv_reference() {
@@ -118,6 +122,7 @@ resolve_igv_reference() {
     printf 'Warning: IGV %s reference FASTA or FAI is unavailable at %s\n' "$assembly" "$fasta" >&2
     printf -v "$variable" '%s' ""
   fi
+  export "$variable"
 }
 
 check_config() {
@@ -132,7 +137,7 @@ check_config() {
     OCTOPUS_GIN_MODE=debug
     OCTOPUS_ALLOW_INSECURE_DEV=true
     OCTOPUS_COOKIE_SECURE=false
-    YIJIAN_BROWSER_API_URL="http://${BASH_REMATCH[1]}:${OCTOPUS_PORT:-8080}/api"
+    YIJIAN_BROWSER_API_URL=/api
   elif [[ "$PUBLIC_ORIGIN" =~ ^https://[^/@?#[:space:]]+$ ]]; then
     [[ "$PUBLIC_ORIGIN" != *example.com* ]] || die "PUBLIC_ORIGIN still contains a placeholder"
     OCTOPUS_GIN_MODE=release
@@ -142,38 +147,35 @@ check_config() {
   else
     die "PUBLIC_ORIGIN must be an HTTP loopback origin or an HTTPS origin without a path"
   fi
-  export YIJIAN_BROWSER_API_URL
+  export PUBLIC_ORIGIN OCTOPUS_GIN_MODE OCTOPUS_ALLOW_INSECURE_DEV OCTOPUS_COOKIE_SECURE YIJIAN_BROWSER_API_URL
 
   resolve_paths
   DEFAULT_EXECUTOR="${DEFAULT_EXECUTOR:-local}"
-  local executor_binary executor_path_var
   case "$DEFAULT_EXECUTOR" in
-    local) executor_path_var=MINIWDL_PATH; executor_binary="$MINIWDL_PATH" ;;
-    slurm) executor_path_var=MINIWDL_SLURM_PATH; executor_binary="${MINIWDL_SLURM_PATH:-$MINIWDL_PATH}" ;;
-    lsf) executor_path_var=MINIWDL_LSF_PATH; executor_binary="${MINIWDL_LSF_PATH:-$MINIWDL_PATH}" ;;
+    local|slurm|lsf) ;;
     *) die "DEFAULT_EXECUTOR must be local, slurm, or lsf" ;;
   esac
+  export DEFAULT_EXECUTOR
+
   [[ "$INSTALL_ROOT" = /* ]] || die "INSTALL_ROOT must be an absolute path"
   [[ "$DATA_ROOT" = /* ]] || die "DATA_ROOT must be an absolute path"
   [ -d "$WORKFLOW_HOST_DIR" ] || die "WORKFLOW_HOST_DIR does not exist"
   WORKFLOW_REFERENCE_DIR="${WORKFLOW_REFERENCE_DIR:-$(dirname "$WORKFLOW_HOST_DIR")/database}"
+  export WORKFLOW_REFERENCE_DIR
   resolve_igv_reference IGV_HG19_FASTA_PATH GRCh37
   resolve_igv_reference IGV_HG38_FASTA_PATH GRCh38
   [ -r "$WORKFLOW_HOST_DIR/conf/$DEFAULT_EXECUTOR.cfg" ] && [ -f "$WORKFLOW_HOST_DIR/conf/$DEFAULT_EXECUTOR.cfg" ] ||
     die "WORKFLOW_HOST_DIR/conf/$DEFAULT_EXECUTOR.cfg must be a readable file"
-  [[ "$executor_binary" = /* ]] || die "$executor_path_var must resolve to an absolute path"
-  [ -x "$executor_binary" ] || die "$executor_path_var is not executable"
   [ -f "$RUNTIME_ENV" ] || die "runtime secrets are missing; run bash ./deploy.sh init"
   [ "${#OCTOPUS_JWT_SECRET}" -ge 32 ] || die "generated OCTOPUS_JWT_SECRET is too short"
-  "$executor_binary" --version >/dev/null
 
   local port
-  for port in "${POSTGRES_PORT:-54320}" "${OCTOPUS_PORT:-8080}" "${SEPIIDA_PORT:-9090}" "${SEPILENS_PORT:-18081}" "${YIJIAN_PORT:-3000}"; do
+  for port in "${POSTGRES_PORT:-54320}" "${SEPIIDA_PORT:-9090}" "${SEPILENS_PORT:-18081}" "${YIJIAN_PORT:-3000}"; do
     [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "service ports must be integers from 1 to 65535"
   done
 
-  docker compose --env-file "$USER_ENV" --env-file "$RUNTIME_ENV" -f "$COMPOSE_FILE" config --quiet
   PARQUET_CACHE_DIR="${PARQUET_CACHE_DIR:-$DATA_ROOT/parquet-cache}"
+  export PARQUET_CACHE_DIR
   if [ "${PARQUET_ENABLED:-true}" = true ]; then
     [[ "$PARQUET_CACHE_DIR" = /* ]] || die "PARQUET_CACHE_DIR must be an absolute path"
     mkdir -p "$PARQUET_CACHE_DIR" || die "could not create PARQUET_CACHE_DIR"
@@ -188,9 +190,12 @@ check_config() {
       printf '{}\n' >"$MINIWDL_DOCKER_CONFIG/config.json"
     fi
   fi
+  export MINIWDL_DOCKER_CONFIG
   [[ "$MINIWDL_DOCKER_CONFIG" = /* ]] || die "MINIWDL_DOCKER_CONFIG must be an absolute directory"
   local docker_config="$MINIWDL_DOCKER_CONFIG/config.json"
   [ -f "$docker_config" ] && [ -r "$docker_config" ] || die "MINIWDL_DOCKER_CONFIG must contain a readable config.json"
+
+  docker compose --env-file "$USER_ENV" --env-file "$RUNTIME_ENV" -f "$COMPOSE_FILE" config --quiet
   printf 'Self-hosted configuration is valid.\n'
 }
 
@@ -236,54 +241,12 @@ run_host_service() {
   export -n POSTGRES_PASSWORD OCTOPUS_DB_PASSWORD SEPIIDA_DB_PASSWORD OCTOPUS_JWT_SECRET
   export -n DEFAULT_ADMIN_PASSWORD SEPIIDA_QUERY_KEY SEPIIDA_AGENT_KEY
   export -n AI_ASSISTANCE_TOKEN AI_ASSISTANCE_MASTER_KEY
-  if [ "$service" = octopus ]; then
-    export SCHEMABIO_PRODUCT="${SCHEMABIO_PRODUCT:-germline}"
-    export SERVER_PORT="${OCTOPUS_PORT:-8080}"
-    export GIN_MODE="$OCTOPUS_GIN_MODE"
-    export ALLOW_INSECURE_DEV="$OCTOPUS_ALLOW_INSECURE_DEV"
-    export CORS_ALLOWED_ORIGINS="$PUBLIC_ORIGIN"
-    export DB_DRIVER="postgres"
-    export DB_DSN="host=127.0.0.1 user=octopus password=$OCTOPUS_DB_PASSWORD dbname=octopus port=${POSTGRES_PORT:-54320} sslmode=disable TimeZone=Asia/Shanghai"
-    export OUTPUT_DIR="$DATA_ROOT/output"
-    export TEMPLATE_DIR="$WORKFLOW_HOST_DIR"
-    export WORKFLOW_REFERENCE_DIR
-    export ARCHIVE_DIR="$DATA_ROOT/archive"
-    export ARCHIVE_CLEANUP="${ARCHIVE_CLEANUP:-false}"
-    export DEFAULT_EXECUTOR
-    export MINIWDL_PATH="$MINIWDL_PATH"
-    export MINIWDL_SLURM_PATH="${MINIWDL_SLURM_PATH:-$MINIWDL_PATH}"
-    export MINIWDL_LSF_PATH="${MINIWDL_LSF_PATH:-$MINIWDL_PATH}"
-    export DOCKER_CONFIG="$MINIWDL_DOCKER_CONFIG"
-    export MINIWDL__DOCKER_SWARM__AUTO_INIT="true"
-    export STORAGE_PROVIDER="local"
-    export STORAGE_LOCAL_DIR="$DATA_ROOT/uploads"
-    export UPLOAD_MAX_SIZE_MB="${UPLOAD_MAX_SIZE_MB:-20480}"
-    export DATA_RETENTION_DAYS="${DATA_RETENTION_DAYS:-0}"
-    export SEPIIDA_ENABLED="true"
-    export SEPIIDA_URL="http://127.0.0.1:${SEPIIDA_PORT:-9090}"
-    export SEPIIDA_QUERY_KEY="$SEPIIDA_QUERY_KEY"
-    export AI_ASSISTANCE_BASE_URL="http://127.0.0.1:${SEPILENS_PORT:-18081}"
-    export AI_ASSISTANCE_TOKEN="$AI_ASSISTANCE_TOKEN"
-    export AI_ASSISTANCE_MASTER_KEY="$AI_ASSISTANCE_MASTER_KEY"
-    export IGV_HG19_FASTA_PATH IGV_HG38_FASTA_PATH
-    export IGV_REFERENCE_PROXY_BASE_URL="${IGV_REFERENCE_PROXY_BASE_URL:-}"
-    export PARQUET_ENABLED="${PARQUET_ENABLED:-true}"
-    export PARQUET_CACHE_DIR
-    export JWT_SECRET="$OCTOPUS_JWT_SECRET"
-    export JWT_COOKIE_SECURE="$OCTOPUS_COOKIE_SECURE"
-    export CREATE_DEFAULT_ADMIN="true"
-    export DEFAULT_ADMIN_EMAIL="${DEFAULT_ADMIN_EMAIL:-admin@schemabio.local}"
-    export DEFAULT_ADMIN_PASSWORD="$DEFAULT_ADMIN_PASSWORD"
-    export EXTERNAL_AUTH_ENABLED="false"
-    export OVERLAY_ENABLED="false"
-  else
-    export SEPIIDA_SERVER_URL="http://127.0.0.1:${SEPIIDA_PORT:-9090}"
-    export SEPIIDA_AGENT_KEY="$SEPIIDA_AGENT_KEY"
-    export SEPIIDA_AGENT_ID="self-hosted-agent"
-    export SEPIIDA_AGENT_INTERVAL="60"
-    export SEPIIDA_WATCH_DIRS="$DATA_ROOT/output"
-    export SEPIIDA_ARCHIVE_URL="$DATA_ROOT/archive"
-  fi
+  export SEPIIDA_SERVER_URL="http://127.0.0.1:${SEPIIDA_PORT:-9090}"
+  export SEPIIDA_AGENT_KEY="$SEPIIDA_AGENT_KEY"
+  export SEPIIDA_AGENT_ID="self-hosted-agent"
+  export SEPIIDA_AGENT_INTERVAL="60"
+  export SEPIIDA_WATCH_DIRS="$DATA_ROOT/output"
+  export SEPIIDA_ARCHIVE_URL="$DATA_ROOT/archive"
   exec nohup "$INSTALL_ROOT/bin/$service"
 }
 
@@ -325,16 +288,7 @@ stop_host_service() {
 }
 
 install_host_services() {
-  local octopus_binary="${YIJIAN_SERVER_BINARY:-${OCTOPUS_BINARY:-}}"
-  if [ -z "$octopus_binary" ]; then
-    if [ -x "$GENERATED_DIR/yijian-server" ]; then
-      octopus_binary="$GENERATED_DIR/yijian-server"
-    else
-      octopus_binary="$GENERATED_DIR/octopus"
-    fi
-  fi
   local agent_binary="${SEPIIDA_AGENT_BINARY:-$(command -v sepiida-agent || true)}"
-  [ -x "$octopus_binary" ] || die "install a YiJian server binary at $GENERATED_DIR/yijian-server (or $GENERATED_DIR/octopus) or set YIJIAN_SERVER_BINARY"
   [ -n "$agent_binary" ] && [ -x "$agent_binary" ] || die "install sepiida-agent on PATH or set SEPIIDA_AGENT_BINARY"
   docker info >/dev/null || die "the current user must have access to the host Docker engine"
 
@@ -344,52 +298,36 @@ install_host_services() {
     [ -w "$directory" ] && [ -x "$directory" ] || die "the current user needs write and search access to $directory"
   done
 
-  stop_host_service sepiida-agent
+  # Stop any legacy host-mode octopus process before bringing up the unified container.
   stop_host_service octopus
-  if [[ ! "$octopus_binary" -ef "$INSTALL_ROOT/bin/octopus" ]]; then
-    install -m 0755 "$octopus_binary" "$INSTALL_ROOT/bin/octopus"
-  fi
+  stop_host_service sepiida-agent
   if [[ ! "$agent_binary" -ef "$INSTALL_ROOT/bin/sepiida-agent" ]]; then
     install -m 0755 "$agent_binary" "$INSTALL_ROOT/bin/sepiida-agent"
   fi
 }
 
 start_deployment() {
-  local service
-  for service in octopus sepiida-agent; do
-    [ -x "$INSTALL_ROOT/bin/$service" ] || die "missing $service; run bash ./deploy.sh install"
-  done
+  [ -x "$INSTALL_ROOT/bin/sepiida-agent" ] || die "missing sepiida-agent; run bash ./deploy.sh install"
+  # Ensure no legacy host octopus process remains running.
+  stop_host_service octopus
   compose up -d --no-build
   wait_for_sepiida
-  local octopus_was_running=false
-  if running_pid octopus >/dev/null; then
-    octopus_was_running=true
-  fi
-  start_host_service octopus || return 1
-  if ! start_host_service sepiida-agent; then
-    if [ "$octopus_was_running" = false ]; then
-      stop_host_service octopus
-    fi
-    return 1
-  fi
+  start_host_service sepiida-agent
 }
 
 show_host_status() {
-  local service pid result=0
-  for service in octopus sepiida-agent; do
-    if pid="$(running_pid "$service")"; then
-      printf '%s running (PID %s)\n' "$service" "$pid"
-    else
-      printf '%s stopped\n' "$service"
-      result=1
-    fi
-  done
-  return "$result"
+  local pid
+  if pid="$(running_pid sepiida-agent)"; then
+    printf 'sepiida-agent running (PID %s)\n' "$pid"
+    return 0
+  fi
+  printf 'sepiida-agent stopped\n'
+  return 1
 }
 
 show_credentials() {
   load_env
-  printf 'Octopus administrator\n  email: %s\n  password: %s\n' "${DEFAULT_ADMIN_EMAIL:-admin@schemabio.local}" "$DEFAULT_ADMIN_PASSWORD"
+  printf 'YiJian administrator\n  email: %s\n  password: %s\n' "${DEFAULT_ADMIN_EMAIL:-admin@schemabio.local}" "$DEFAULT_ADMIN_PASSWORD"
 }
 
 command_name="${1:-}"
@@ -426,6 +364,7 @@ case "$command_name" in
     ;;
   status)
     load_env
+    resolve_paths
     compose ps
     show_host_status
     ;;

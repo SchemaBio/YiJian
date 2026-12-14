@@ -94,15 +94,18 @@ NEXT_PUBLIC_BACKEND=octopus
 
 ## Docker
 
+YiJian 构建为**单镜像、单端口**统一交付物（`schemabio/yijian`），内置基于 Octopus 框架的 Go `yijian-server` 后端、Next.js 前端与 MiniWDL。默认 `all` 模式下由 Go 独占对外 `:3000` 端口（`/api/*` 与 `/health` 直出，其余页面透传容器内回环 `127.0.0.1:3001` 的 Next.js），无需额外暴露后端 `8080` 端口：
+
 ```sh
-docker build -t yijian .
+docker build -t schemabio/yijian:latest .
 docker run -p 3000:3000 \
-  -e YIJIAN_API_URL=/api \
-  -e YIJIAN_BACKEND=octopus \
-  yijian
+  -e YIJIAN_RUN_MODE=all \
+  -e DB_DSN="..." \
+  -e JWT_SECRET="..." \
+  schemabio/yijian:latest
 ```
 
-入口脚本会根据环境变量生成 `public/runtime-config.js`，因此 API 地址、后端、上传来源、密码重置和默认语言都可以不重新构建镜像而修改。镜像监听 3000 端口，以非 root 用户运行。
+支持通过 `YIJIAN_RUN_MODE` 切换 `all`（默认，单端口一体化自部署）、`web` 或 `server`（用于 SaaS 模式下配合 Cuttlefish 网关拆跑）。入口脚本会根据环境变量生成 `web/public/runtime-config.js`，因此 API 地址、后端、上传来源、密码重置和默认语言都可以不重新构建镜像而修改。镜像默认以非 root 用户（UID 1000）运行。
 
 ## 界面语言
 
@@ -141,4 +144,4 @@ node scripts/check-i18n.cjs
 
 ## VCF2Anno
 
-支持以 VCF 为输入的 SNP/InDel 注释，hg19 和 hg38 共用工作流。输入、部署、配置及验证见 [VCF2Anno 接入说明](docs/VCF2ANNO.md)。完整部署见 [Octopus 自部署指南](https://github.com/SchemaBio/Octopus/blob/main/deploy/README.md)。
+支持以 VCF 为输入的 SNP/InDel 注释，hg19 和 hg38 共用工作流。输入、部署、配置及验证见 [VCF2Anno 接入说明](docs/VCF2ANNO.md)。完整部署见 [自部署指南](./deploy/README.md)。

@@ -92,15 +92,18 @@ Other runtime settings, with defaults from `.env.example` and `docker-entrypoint
 
 ## Docker
 
+YiJian builds into a **single unified, single-port Docker image** (`schemabio/yijian`) bundling the Go `yijian-server` backend (on Octopus), the Next.js web UI, and MiniWDL. In default `all` mode, Go serves `:3000` (`/api/*` and `/health` directly) and reverse-proxies UI routes to internal loopback Next.js (`127.0.0.1:3001`), so no separate backend port needs to be exposed:
+
 ```sh
-docker build -t yijian .
+docker build -t schemabio/yijian:latest .
 docker run -p 3000:3000 \
-  -e YIJIAN_API_URL=/api \
-  -e YIJIAN_BACKEND=octopus \
-  yijian
+  -e YIJIAN_RUN_MODE=all \
+  -e DB_DSN="..." \
+  -e JWT_SECRET="..." \
+  schemabio/yijian:latest
 ```
 
-The entrypoint writes `public/runtime-config.js` from the environment, so API URL, backend, upload origins, password reset, and default locale can change without rebuilding the image. The image listens on port 3000 and runs as a non-root user.
+Set `YIJIAN_RUN_MODE=all` (default, single-port unified mode), `web`, or `server` (for split deployments behind the Cuttlefish SaaS gateway). The entrypoint writes `web/public/runtime-config.js` from the environment, so API URL, backend, upload origins, password reset, and default locale can change without rebuilding the image. The image runs as a non-root user (UID 1000).
 
 ## Interface language
 

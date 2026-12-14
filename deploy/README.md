@@ -1,84 +1,60 @@
-# SchemaBio YiJian self-hosted deployment
+# SchemaBio YiJian single-image self-hosted deployment
 
-YiJian Server (`yijian-server`, compiled on the Octopus core framework) and
-Sepiida Agent run as background processes owned by the deploying user. The
-server executes MiniWDL directly on the host. Docker Compose runs the YiJian
-web UI, Sepiida Server, SepiLens, and PostgreSQL 18.
+YiJian ships as a **single unified, single-port container image** (`schemabio/yijian`)
+that bundles the Go germline backend (`yijian-server`, built on the Octopus core
+framework), the Next.js web UI, and MiniWDL (`1.15.0`).
 
-> Existing Octopus deployments upgrade in place: keep the existing
-> `postgres18-data` volume, `octopus` database credentials, and `DATA_ROOT`.
-> `deploy.sh` installs `yijian-server` to `$INSTALL_ROOT/bin/octopus` to
-> preserve host process continuity.
+In unified `all` mode, Go `yijian-server` listens on the container's single
+exposed port (`:3000`), handles `/api/*` and `/health` directly (zero proxy
+overhead for 32 MiB multipart uploads, IGV BAM/FASTA byte-range streaming, and
+AI SSE streams), and transparently reverse-proxies all web pages and static
+assets to Next.js bound privately on container loopback (`127.0.0.1:3001`). No
+separate backend port (`8080`) is exposed.
+
+Docker Compose runs `yijian`, `sepiida-server`, `sepilens`, and PostgreSQL 18.
+Only `sepiida-agent` runs as a lightweight host watcher for workflow archives.
+
+> **In-place upgrades from legacy Octopus deployments**: keep your existing
+> `COMPOSE_PROJECT_NAME`, `postgres18-data` volume, `.generated/runtime.env`,
+> and `DATA_ROOT`. `deploy.sh install` automatically stops any legacy host
+> `octopus` process and upgrades the database schema in place.
 
 ## Install
 
-Prepare Docker Engine and Compose v2, Bash, OpenSSL, curl, MiniWDL, and Sepiida
-Agent on the Linux host. The workflow checkout must contain the config for the
-selected executor, which defaults to `conf/local.cfg`.
+Prepare Docker Engine and Compose v2, Bash, OpenSSL, curl, and `sepiida-agent`
+on the Linux/WSL host. The workflow checkout must contain `conf/local.cfg`.
 
-### Option A: Download from YiJian Releases
+### Option A: Pull or build the unified `schemabio/yijian` image
 
-Choose a version from [YiJian Releases](https://github.com/SchemaBio/YiJian/releases):
+Build from the repository root (published `Octopus` module version):
 
 ```sh
-YIJIAN_VERSION=v0.1.0
 git clone https://github.com/SchemaBio/YiJian.git
-cd YiJian/deploy
-bash ./deploy.sh init
-
-(
-  set -eu
-  case "$(uname -m)" in
-    x86_64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    *) echo "Unsupported Linux architecture" >&2; exit 1 ;;
-  esac
-  asset="yijian-server-linux-$arch"
-  release_url="https://github.com/SchemaBio/YiJian/releases/download/$YIJIAN_VERSION"
-  cd .generated
-  curl -fLsS -O "$release_url/$asset"
-  curl -fLsS -O "$release_url/$asset.sha256"
-  sha256sum -c "$asset.sha256"
-  install -m 0755 "$asset" yijian-server
-)
+cd YiJian
+docker build -t schemabio/yijian:latest .
 ```
 
-### Option B: Build from source (`server/`)
+For pre-release local development against an adjacent `Octopus` checkout:
+
+```sh
+docker build --build-context octopus=../Octopus -t schemabio/yijian:latest .
+```
+
+### Option B: Initialize and start self-hosted deployment
 
 ```sh
 cd YiJian/deploy
 bash ./deploy.sh init
-(
-  cd ../server
-  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../deploy/.generated/yijian-server ./cmd/yijian-server
-)
 ```
 
-For local multi-repo development against an unreleased checkout of
-`SchemaBio/Octopus`, initialize a Go workspace in the parent directory:
+Edit `.env` to set `WORKFLOW_HOST_DIR` (and optionally `DATA_ROOT`,
+`WORKFLOW_REFERENCE_DIR`, `YIJIAN_PORT`).
 
-```sh
-go work init ./YiJian/server
-go work edit -replace github.com/SchemaBio/Octopus=./Octopus
-```
+IGV uses the GRCh37 (hg19) and GRCh38 (hg38) primary assembly FASTAs in
+`WORKFLOW_REFERENCE_DIR`, each with an adjacent `.fa.fai` index. Set
+`IGV_HG19_FASTA_PATH` or `IGV_HG38_FASTA_PATH` if you use custom paths.
 
-Or build the container image directly with a BuildKit named context:
-
-```sh
-docker build --build-context octopus=../Octopus -f server/Dockerfile server
-```
-
-Set `WORKFLOW_HOST_DIR` in `.env` and optionally set `DATA_ROOT`. Host
-workflows use the `database` directory next to the workflow checkout by
-default. If the reference files live elsewhere, set `WORKFLOW_REFERENCE_DIR`
-to their absolute directory. This also resolves saved catalog defaults when
-an older task starts or retries.
-
-IGV uses the GRCh37 (hg19) and GRCh38 (hg38) primary assembly FASTAs in that
-directory, each with an adjacent `.fa.fai` index. Set `IGV_HG19_FASTA_PATH`
-or `IGV_HG38_FASTA_PATH` if you use different FASTA filenames or paths.
-
-Then run:
+Then validate and start:
 
 ```sh
 bash ./deploy.sh check
@@ -86,55 +62,24 @@ bash ./deploy.sh install
 bash ./deploy.sh credentials
 ```
 
-The deploying user needs access to Docker Engine, the workflow and reference
-files, and write access to the data and installation directories. The script
-uses curl and flock (from util-linux). Set absolute paths in `.env` if MiniWDL
-or Sepiida Agent is outside your PATH. Application data defaults to `deploy/data`
-and installed binaries to `deploy/.generated/host/bin`. Sepiida Agent writes
-workflow results to `$DATA_ROOT/archive` and reports archive completion so
-YiJian Server can import them. Process IDs and logs are stored in
-`deploy/.generated`.
+Use `bash ./deploy.sh status`, `bash ./deploy.sh up`, and `bash ./deploy.sh down`
+to inspect, start, or stop the deployment.
 
-For an existing systemd deployment, stop and disable
-`schemabio-octopus.service` and `schemabio-sepiida-agent.service` using the
-original administrator account before switching. Keep the existing `DATA_ROOT`
-and make it writable by the deploying user to reuse the data. If the old
-`INSTALL_ROOT` is protected, clear it in `.env` to use the new local default.
+## Single-image run modes
 
-Set `DEFAULT_EXECUTOR=slurm` or `DEFAULT_EXECUTOR=lsf` in `.env` to select a
-scheduler for new tasks. An unset or empty value selects `local`. For Slurm or
-LSF, install the relevant MiniWDL plugin and scheduler client on the host,
-prepare `conf/slurm.cfg` or `conf/lsf.cfg` and configure the deploying user's
-scheduler authentication and shared paths. Set `MINIWDL_SLURM_PATH` or
-`MINIWDL_LSF_PATH` only if the scheduler uses a separate MiniWDL installation.
-Run `bash ./deploy.sh check` to validate the selection, then restart the host
-processes to apply it. Existing tasks keep their saved executor and config path.
+The unified `schemabio/yijian` image supports `YIJIAN_RUN_MODE`:
 
-Keep `.env` and `.generated/runtime.env` with your deployment backups. Existing
-PostgreSQL 16 data requires a migration before upgrading to 18. Use
-the `up`, `down`, and `status` subcommands to manage the deployment. Run
-`bash ./deploy.sh up` after a host reboot or to relaunch an exited process.
-Set `YIJIAN_DEFAULT_LOCALE` in `.env` and recreate YiJian to change its default
-interface language.
-
-MiniWDL defaults to the generated Docker config at
-`.generated/miniwdl-docker/config.json`, which uses anonymous registry access.
-For private workflow images, set `MINIWDL_DOCKER_CONFIG` in `.env` to an
-absolute directory containing a readable Docker `config.json`. Any credential
-helper in that config must work from the background Linux process. Compose
-continues to use the deploying user's Docker configuration. For an existing
-deployment, apply the updated script with `bash ./deploy.sh install` while no
-workflows are running so the host services pick up the new environment.
+- `all` (default): single-port unified mode — Go `yijian-server` owns `:3000` (`/api/*` & `/health` served directly) and reverse-proxies UI traffic to private loopback Next.js (`127.0.0.1:3001`).
+- `web`: runs only the Next.js Web UI (`:3000`), e.g. when split behind the SaaS Cuttlefish gateway.
+- `server`: runs only Go `yijian-server` (`:8080`), e.g. when split behind the SaaS Cuttlefish gateway.
+- Passing a maintenance subcommand (`bam-retention`, `results-import`, `results-parquet`, etc.) invokes `/app/yijian-server <subcommand>` directly.
 
 ## Local access
 
-Open `http://localhost:3000`, or use the configured `YIJIAN_PORT`. The browser
-calls YiJian Server directly at `http://localhost:8080/api` (using
-`OCTOPUS_PORT`). Leave `PUBLIC_ORIGIN` empty for this setup. YiJian Server also
-accepts requests from the YiJian web container on the Docker bridge. Keep the
-backend port private on the host firewall.
+Open `http://localhost:3000` (or the configured `YIJIAN_PORT`). The browser uses
+same-origin `/api` through the same port, while Next.js SSR communicates with
+the Go backend over container loopback `http://127.0.0.1:3000/api`.
 
-For an HTTPS deployment, set `PUBLIC_ORIGIN` to the HTTPS origin. Configure
-your reverse proxy to route `/api/*` to YiJian Server without rewriting the path
-and other requests to YiJian web. Sepiida Server binds to loopback for the host
-Agent.
+For an HTTPS deployment, set `PUBLIC_ORIGIN` to the HTTPS origin and point your
+reverse proxy's `/` upstream directly to `http://127.0.0.1:${YIJIAN_PORT}` — no
+separate `/api/*` backend port split is needed.
