@@ -36,7 +36,8 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 
 COPY web/ ./
 
-RUN pnpm typecheck && pnpm build
+RUN pnpm typecheck && pnpm build \
+    && node -e "const fs=require('fs'),p='public/hpo_terms_cn.json';fs.writeFileSync(p,JSON.stringify(JSON.parse(fs.readFileSync(p,'utf8'))))"
 
 # ---- Stage 2: Build Go Backend (server/ on Octopus core framework) ----
 FROM golang:1.25-alpine3.22 AS server-builder
@@ -68,20 +69,41 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     go build -trimpath -ldflags="-s -w -buildid=" -o /out/yijian-server ./cmd/yijian-server
 
-# ---- Stage 3: Unified Runtime (Web + Server + MiniWDL) ----
-FROM node:22-bookworm-slim AS runner
+# ---- Stage 3: Build Lean MiniWDL Venv (no pip/setuptools/build-base in runtime) ----
+FROM alpine:3.22 AS miniwdl-builder
 
-ARG NEXT_PUBLIC_PASSWORD_HASH_ENABLED=false
-ARG NEXT_PUBLIC_PRIVACY_CONSENT_REQUIRED=true
+RUN --mount=type=bind,source=server/scripts/apk-install.sh,target=/tmp/apk-install.sh \
+    sh /tmp/apk-install.sh python3 py3-pip binutils
+
 ARG MINIWDL_VERSION=1.15.0
 ARG PIP_INDEX_URL="https://pypi.org/simple"
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tzdata curl python3 python3-venv \
-    && python3 -m venv /opt/miniwdl \
-    && /opt/miniwdl/bin/pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" "miniwdl==${MINIWDL_VERSION}" \
-    && ln -s /opt/miniwdl/bin/miniwdl /usr/local/bin/miniwdl \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,source=server/scripts/apk-install.sh,target=/tmp/apk-install.sh \
+    --mount=type=cache,target=/root/.cache/pip \
+    python3 -m venv --without-pip /opt/miniwdl \
+    && ( pip3 --python /opt/miniwdl/bin/python3 install \
+           --no-compile --only-binary=:all: \
+           --index-url "${PIP_INDEX_URL}" \
+           "miniwdl==${MINIWDL_VERSION}" \
+         || ( sh /tmp/apk-install.sh python3-dev build-base linux-headers \
+              && pip3 --python /opt/miniwdl/bin/python3 install \
+                   --no-compile \
+                   --index-url "${PIP_INDEX_URL}" \
+                   "miniwdl==${MINIWDL_VERSION}" ) ) \
+    && find /opt/miniwdl -type f -name '*.so*' -exec strip --strip-unneeded {} + \
+    && find /opt/miniwdl -type d -name '__pycache__' -exec rm -rf {} + \
+    && rm -rf /opt/miniwdl/include
+
+# ---- Stage 4: Unified Runtime (Alpine + Node 22 + Python 3 + MiniWDL + Go Server) ----
+FROM alpine:3.22 AS runner
+
+ARG NEXT_PUBLIC_PASSWORD_HASH_ENABLED=false
+ARG NEXT_PUBLIC_PRIVACY_CONSENT_REQUIRED=true
+
+# Install distro nodejs (no npm/yarn/corepack/headers), full ICU data for
+# zh-CN/zh-Hant/en/es-419 SSR formatting, and python3 without stdlib .pyc cache.
+RUN --mount=type=bind,source=server/scripts/apk-install.sh,target=/tmp/apk-install.sh \
+    sh /tmp/apk-install.sh ca-certificates tzdata nodejs icu-data-full python3 '!pyc'
 
 ENV TZ=Asia/Shanghai \
     NODE_ENV=production \
@@ -104,12 +126,18 @@ ENV TZ=Asia/Shanghai \
     TEMPLATE_DIR=/data/templates \
     STORAGE_PROVIDER=local
 
-# Reuse existing UID/GID 1000 (node user in official node:22-bookworm-slim) so
-# mounted host directories match standard Linux/WSL UID 1000 without permission mismatch.
-RUN mkdir -p /app/web /data/output /data/archive /data/uploads /data/templates \
+# Create UID/GID 1000 user so mounted host directories match standard Linux/WSL
+# UID 1000 without permission mismatch, and keep /home/yijian available for xdg.
+RUN addgroup -g 1000 yijian \
+    && adduser -D -u 1000 -G yijian yijian \
+    && mkdir -p /usr/local/bin /app/web /data/output /data/archive /data/uploads /data/templates \
     && chown -R 1000:1000 /app /data
 
 WORKDIR /app
+
+# MiniWDL runtime environment
+COPY --from=miniwdl-builder /opt/miniwdl /opt/miniwdl
+RUN ln -s /opt/miniwdl/bin/miniwdl /usr/local/bin/miniwdl
 
 # Go backend binary (with legacy octopus symlink)
 COPY --from=server-builder --chown=1000:1000 /out/yijian-server /app/yijian-server
@@ -135,9 +163,9 @@ LABEL org.opencontainers.image.title="YiJian" \
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD sh -c 'case "${YIJIAN_RUN_MODE:-all}" in \
-    web) curl -fsS -m 3 http://127.0.0.1:${PORT:-3000}/ >/dev/null ;; \
-    server) curl -fsS -m 3 http://127.0.0.1:${SERVER_PORT:-8080}/health >/dev/null ;; \
-    *) curl -fsS -m 3 http://127.0.0.1:${PORT:-3000}/health >/dev/null && curl -fsS -m 3 http://127.0.0.1:${PORT:-3000}/ >/dev/null ;; \
+    web) wget -q -T 3 -O /dev/null "http://127.0.0.1:${PORT:-3000}/" ;; \
+    server) wget -q -T 3 -O /dev/null "http://127.0.0.1:${SERVER_PORT:-8080}/health" ;; \
+    *) wget -q -T 3 -O /dev/null "http://127.0.0.1:${PORT:-3000}/health" && wget -q -T 3 -O /dev/null "http://127.0.0.1:${PORT:-3000}/" ;; \
   esac'
 
 STOPSIGNAL SIGTERM

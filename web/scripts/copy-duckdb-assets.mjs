@@ -2,16 +2,17 @@ import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 const require = createRequire(import.meta.url);
 const root = dirname(require.resolve('@duckdb/duckdb-wasm'));
-await mkdir('public/duckdb', { recursive: true });
 await mkdir('public/duckdb/1.32.0-csp2', { recursive: true });
-await mkdir('public/demo-engine/1.32.0', { recursive: true });
+// Keep a single canonical copy under public/duckdb/1.32.0-csp2; legacy /duckdb/*
+// and isolated /demo-engine/1.32.0/* worker paths are served via Next.js rewrites
+// after middleware applies path-specific CSP headers.
 for (const file of ['duckdb-mvp.wasm', 'duckdb-eh.wasm', 'duckdb-browser-mvp.worker.js', 'duckdb-browser-eh.worker.js']) {
-  await copyFile(join(root, file), join('public/duckdb', file));
   await copyFile(join(root, file), join('public/duckdb/1.32.0-csp2', file));
-  if (file.endsWith('.worker.js')) await copyFile(join(root, file), join('public/demo-engine/1.32.0', file));
+  await rm(join('public/duckdb', file), { force: true });
+  if (file.endsWith('.worker.js')) await rm(join('public/demo-engine/1.32.0', file), { force: true });
 }
 
 const manifest = JSON.parse(await readFile('scripts/duckdb-extensions.json', 'utf8'));

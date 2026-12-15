@@ -4,6 +4,59 @@ const isProduction = process.env.NODE_ENV === 'production';
 const nextConfig = {
   output: 'standalone',
   reactStrictMode: true,
+  // All <Image> usages render static /logo.svg; disable server-side raster
+  // image optimization and exclude sharp/libvips from the standalone trace.
+  images: {
+    unoptimized: true,
+  },
+  outputFileTracingExcludes: {
+    '*': [
+      '**/node_modules/sharp/**/*',
+      '**/node_modules/@img/**/*',
+      '**/node_modules/.pnpm/sharp@*/**/*',
+      '**/node_modules/.pnpm/@img+*/**/*',
+    ],
+    '**/*': [
+      '**/node_modules/sharp/**/*',
+      '**/node_modules/@img/**/*',
+      '**/node_modules/.pnpm/sharp@*/**/*',
+      '**/node_modules/.pnpm/@img+*/**/*',
+    ],
+  },
+
+  async rewrites() {
+    // Serve legacy /duckdb/* and isolated /demo-engine/1.32.0/* paths from the
+    // single canonical bundle under /duckdb/1.32.0-csp2/. Middleware executes
+    // before these rewrites and applies the exact per-path CSP headers.
+    return {
+      beforeFiles: [
+        {
+          source: '/duckdb/duckdb-eh.wasm',
+          destination: '/duckdb/1.32.0-csp2/duckdb-eh.wasm',
+        },
+        {
+          source: '/duckdb/duckdb-mvp.wasm',
+          destination: '/duckdb/1.32.0-csp2/duckdb-mvp.wasm',
+        },
+        {
+          source: '/duckdb/duckdb-browser-eh.worker.js',
+          destination: '/duckdb/1.32.0-csp2/duckdb-browser-eh.worker.js',
+        },
+        {
+          source: '/duckdb/duckdb-browser-mvp.worker.js',
+          destination: '/duckdb/1.32.0-csp2/duckdb-browser-mvp.worker.js',
+        },
+        {
+          source: '/demo-engine/1.32.0/duckdb-browser-eh.worker.js',
+          destination: '/duckdb/1.32.0-csp2/duckdb-browser-eh.worker.js',
+        },
+        {
+          source: '/demo-engine/1.32.0/duckdb-browser-mvp.worker.js',
+          destination: '/duckdb/1.32.0-csp2/duckdb-browser-mvp.worker.js',
+        },
+      ],
+    };
+  },
 
   async headers() {
     return [

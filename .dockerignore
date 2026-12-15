@@ -7,6 +7,9 @@
 .codex*
 .agents
 .omo
+.assessment-benchmark
+hg002_mapping_check
+**/__pycache__
 *.exe
 *.test
 *.out
@@ -18,6 +21,7 @@ deploy/data
 server/yijian-server
 server/server
 server/legacy
+web/.gotmp
 web/node_modules
 web/.next
 web/.pnpm-store
