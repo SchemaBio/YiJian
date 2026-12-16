@@ -27,6 +27,7 @@ var ErrUnavailable = errors.New("AI service unavailable")
 type Service struct {
 	DB            *gorm.DB
 	Client        *Client
+	native        *runtimeBinding
 	Cipher        cipher.AEAD
 	SaaS          bool
 	Billing       bool
@@ -40,7 +41,7 @@ type Service struct {
 
 func New(db *gorm.DB, saas bool, overlayURL, overlayToken string) *Service {
 	c, _ := newCipher()
-	return &Service{DB: db, Client: newClient(), Cipher: c, SaaS: saas, EvidenceChain: os.Getenv("AI_ASSISTANCE_EVIDENCE_CHAIN_ENABLED") == "true", HPOBilling: saas, CNVBilling: saas && os.Getenv("AI_ASSISTANCE_CNV_BILLING_ENABLED") == "true", SVCBilling: saas && os.Getenv("AI_ASSISTANCE_SVC_BILLING_ENABLED") == "true", ACMGBilling: saas && os.Getenv("AI_ASSISTANCE_ACMG_BILLING_ENABLED") == "true", Billing: saas && os.Getenv("AI_ASSISTANCE_BILLING_ENABLED") == "true", Overlay: &Client{overlayURL, overlayToken, &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
+	return &Service{DB: db, Client: &Client{}, native: bindingFor(db), Cipher: c, SaaS: saas, EvidenceChain: os.Getenv("AI_ASSISTANCE_EVIDENCE_CHAIN_ENABLED") == "true", HPOBilling: saas, CNVBilling: saas && os.Getenv("AI_ASSISTANCE_CNV_BILLING_ENABLED") == "true", SVCBilling: saas && os.Getenv("AI_ASSISTANCE_SVC_BILLING_ENABLED") == "true", ACMGBilling: saas && os.Getenv("AI_ASSISTANCE_ACMG_BILLING_ENABLED") == "true", Billing: saas && os.Getenv("AI_ASSISTANCE_BILLING_ENABLED") == "true", Overlay: &Client{overlayURL, overlayToken, &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
 }
 
 // HPO production billing is independent of experimental assessment billing.
@@ -63,7 +64,7 @@ func (s *Service) billsFeature(feature string) bool {
 func (s *Service) configuredRecord() (Settings, Draft, error) {
 	row := Settings{ID: 1, Enabled: s.SaaS}
 	var draft Draft
-	if s.DB == nil || s.Cipher == nil || !validServiceURL(s.Client.BaseURL) || s.Client.Token == "" || s.upstreamID() == "" {
+	if s.DB == nil || s.Cipher == nil || (s.native == nil && (!validServiceURL(s.Client.BaseURL) || s.Client.Token == "")) || s.upstreamID() == "" {
 		return row, draft, ErrUnavailable
 	}
 	err := s.DB.First(&row, 1).Error
@@ -98,7 +99,7 @@ func (s *Service) Settings(ctx context.Context, admin bool) (PublicSettings, err
 	}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if _, err = s.Client.Call(probe, "GET", "/readyz", "", nil, nil); err != nil {
+	if _, err = s.call(probe, "GET", "/readyz", "", nil, nil); err != nil {
 		return out, nil
 	}
 	var caps struct {
@@ -114,7 +115,7 @@ func (s *Service) Settings(ctx context.Context, admin bool) (PublicSettings, err
 			RulesetHash      string `json:"ruleset_hash"`
 		} `json:"engines"`
 	}
-	if _, err = s.Client.Call(probe, "GET", "/v2/capabilities", "", nil, &caps); err != nil {
+	if _, err = s.call(probe, "GET", "/v2/capabilities", "", nil, &caps); err != nil {
 		return out, nil
 	}
 	out.Connected = true
@@ -124,7 +125,7 @@ func (s *Service) Settings(ctx context.Context, admin bool) (PublicSettings, err
 		if row.UpstreamID != "" && row.UpstreamID != s.upstreamID() {
 			out.Configured = false
 		}
-		if _, e := s.Client.Call(probe, "GET", "/v2/providers/"+settingsProfile(row), "", nil, nil); e != nil {
+		if _, e := s.call(probe, "GET", "/v2/providers/"+settingsProfile(row), "", nil, nil); e != nil {
 			out.Configured = false
 		}
 	}
@@ -238,8 +239,8 @@ func (s *Service) SaveSettingsAs(ctx context.Context, draft Draft, user uint, or
 			body := map[string]any{"base_url": draft.BaseURL, "api_key": draft.APIKey, "model": draft.Model, "protocol": draft.Protocol}
 			callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
-			if _, e := s.Client.Call(callCtx, "PUT", "/v2/providers/"+profile, "", body, nil); e != nil {
-				return errors.New("SepiLens profile synchronization failed")
+			if _, e := s.call(callCtx, "PUT", "/v2/providers/"+profile, "", body, nil); e != nil {
+				return errors.New("AI profile synchronization failed")
 			}
 			if e := tx.Create(&ProfileRecord{Version: version, ProfileID: profile, UpstreamID: s.upstreamID()}).Error; e != nil {
 				return e
@@ -489,7 +490,7 @@ func (s *Service) retireProfiles(ctx context.Context) {
 			if id == "" {
 				id = fmt.Sprintf("platform-v%d", profile.Version)
 			}
-			_, e := s.Client.Call(ctx, "DELETE", "/v2/providers/"+id, "", nil, nil)
+			_, e := s.call(ctx, "DELETE", "/v2/providers/"+id, "", nil, nil)
 			var upstream *UpstreamError
 			if e != nil && !(errors.As(e, &upstream) && upstream.Status == 404) {
 				return e
@@ -627,7 +628,7 @@ func (s *Service) process(ctx context.Context, r Request) {
 			payload["text"] = text
 			callCtx, stop = s.observeHPOCancellation(ctx, r.ID)
 		}
-		submissionStatus, e := s.Client.Call(callCtx, "POST", path, r.ID, payload, &raw)
+		submissionStatus, e := s.call(callCtx, "POST", path, r.ID, payload, &raw)
 		stop()
 		if e != nil {
 			var upstream *UpstreamError
@@ -683,14 +684,14 @@ func (s *Service) process(ctx context.Context, r Request) {
 	}
 	path := "/v2/jobs/" + r.JobID
 	if r.CancelRequested {
-		_, err = s.Client.Call(ctx, "POST", path+"/cancel", "", map[string]any{}, nil)
+		_, err = s.call(ctx, "POST", path+"/cancel", "", map[string]any{}, nil)
 		if err == nil {
 			_ = s.finish(r, "cancelled", "", nil, false)
 			return
 		}
 	}
 	var raw map[string]any
-	status, e := s.Client.Call(ctx, "GET", path+"/result", "", nil, &raw)
+	status, e := s.call(ctx, "GET", path+"/result", "", nil, &raw)
 	if e != nil {
 		var up *UpstreamError
 		if errors.As(e, &up) {

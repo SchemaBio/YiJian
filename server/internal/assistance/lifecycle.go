@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
-	"os"
+
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +51,7 @@ func (s *Service) submissionSnapshotMatches(ctx context.Context, feature string,
 			Hash string `json:"ruleset_hash"`
 		} `json:"engines"`
 	}
-	if _, err := s.Client.Call(ctx, "GET", "/v2/capabilities", "", nil, &caps); err != nil {
+	if _, err := s.call(ctx, "GET", "/v2/capabilities", "", nil, &caps); err != nil {
 		return false, err
 	}
 	if caps.Version != stored.ServiceVersion {
@@ -69,12 +69,8 @@ func (s *Service) submissionSnapshotMatches(ctx context.Context, feature string,
 // volume across restarts. External replicas use the same stable service URL.
 func (s *Service) upstreamID() string {
 	identity := strings.TrimRight(s.Client.BaseURL, "/")
-	if os.Getenv("AI_ASSISTANCE_MANAGED_PROCESS") == "true" {
-		node := strings.TrimSpace(os.Getenv("AI_ASSISTANCE_INSTANCE_ID"))
-		if node == "" {
-			return ""
-		}
-		identity += ":" + node
+	if s.native != nil {
+		identity = "octopus:ai:germline"
 	}
 	sum := sha256.Sum256([]byte(identity))
 	return hex.EncodeToString(sum[:])
@@ -118,7 +114,7 @@ func (s *Service) purgeExpired(ctx context.Context) {
 				continue
 			}
 			cleanup, cancel := context.WithTimeout(ctx, 2*time.Second)
-			_, err := s.Client.Call(cleanup, "DELETE", "/v2/jobs/"+request.JobID, "", nil, nil)
+			_, err := s.call(cleanup, "DELETE", "/v2/jobs/"+request.JobID, "", nil, nil)
 			cancel()
 			var upstream *UpstreamError
 			if err == nil || (errors.As(err, &upstream) && upstream.Status == 404) {

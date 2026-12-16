@@ -107,13 +107,6 @@ func (c *Client) call(ctx context.Context, method, path, key string, body any, o
 	}
 	return resp.StatusCode, nil
 }
-func newClient() *Client {
-	base := os.Getenv("AI_ASSISTANCE_BASE_URL")
-	if base == "" {
-		base = "http://127.0.0.1:18081"
-	}
-	return &Client{base, readSecret("AI_ASSISTANCE_TOKEN"), &http.Client{Timeout: 330 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-}
 func readSecret(name string) string {
 	if path := os.Getenv(name + "_FILE"); path != "" {
 		b, e := os.ReadFile(path)

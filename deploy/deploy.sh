@@ -80,7 +80,6 @@ init_config() {
     fi
     existing_or_random SEPIIDA_QUERY_KEY 32
     existing_or_random SEPIIDA_AGENT_KEY 32
-    existing_or_random AI_ASSISTANCE_TOKEN 32
     if [ -n "${AI_ASSISTANCE_MASTER_KEY:-}" ]; then
       printf 'AI_ASSISTANCE_MASTER_KEY=%s\n' "$AI_ASSISTANCE_MASTER_KEY"
     else
@@ -170,7 +169,7 @@ check_config() {
   [ "${#OCTOPUS_JWT_SECRET}" -ge 32 ] || die "generated OCTOPUS_JWT_SECRET is too short"
 
   local port
-  for port in "${POSTGRES_PORT:-54320}" "${SEPIIDA_PORT:-9090}" "${SEPILENS_PORT:-18081}" "${YIJIAN_PORT:-3000}"; do
+  for port in "${POSTGRES_PORT:-54320}" "${SEPIIDA_PORT:-9090}" "${YIJIAN_PORT:-3000}"; do
     [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "service ports must be integers from 1 to 65535"
   done
 
@@ -240,7 +239,7 @@ run_host_service() {
   cd "$DATA_ROOT/output" || return 1
   export -n POSTGRES_PASSWORD OCTOPUS_DB_PASSWORD SEPIIDA_DB_PASSWORD OCTOPUS_JWT_SECRET
   export -n DEFAULT_ADMIN_PASSWORD SEPIIDA_QUERY_KEY SEPIIDA_AGENT_KEY
-  export -n AI_ASSISTANCE_TOKEN AI_ASSISTANCE_MASTER_KEY
+  export -n AI_ASSISTANCE_MASTER_KEY
   export SEPIIDA_SERVER_URL="http://127.0.0.1:${SEPIIDA_PORT:-9090}"
   export SEPIIDA_AGENT_KEY="$SEPIIDA_AGENT_KEY"
   export SEPIIDA_AGENT_ID="self-hosted-agent"

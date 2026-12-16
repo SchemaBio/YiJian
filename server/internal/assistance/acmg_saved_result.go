@@ -114,7 +114,7 @@ func (s *Service) SavedLegacyACMGResult(ctx context.Context, scope, task, row, h
 			Variant  map[string]interface{} `json:"variant"`
 		} `json:"annotations"`
 	}
-	if _, err := s.Client.Call(ctx, "GET", "/v2/evaluations/"+r.JobID+"/evidence", "", nil, &snapshot); err != nil {
+	if _, err := s.call(ctx, "GET", "/v2/evaluations/"+r.JobID+"/evidence", "", nil, &snapshot); err != nil {
 		return nil, ErrLegacyACMGBinding
 	}
 	if snapshot.EvaluationID != r.JobID || snapshot.Annotations.EngineID != "acmg_amp_2015" || !sameSVCVariant(snapshot.Annotations.Variant, expected) {

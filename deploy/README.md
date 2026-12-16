@@ -11,7 +11,31 @@ AI SSE streams), and transparently reverse-proxies all web pages and static
 assets to Next.js bound privately on container loopback (`127.0.0.1:3001`). No
 separate backend port (`8080`) is exposed.
 
-Docker Compose runs `yijian`, `sepiida-server`, `sepilens`, and PostgreSQL 18.
+Docker Compose runs `yijian`, `sepiida-server`, and PostgreSQL 18.
+The germline plugin registers ACMG, CNV gain/loss and experimental SVC with
+Octopus AI Runtime. HPO extraction runs synchronously using its provider
+profiles. No separate model gateway process or AI token is required.
+
+### Upgrade an existing AI installation
+
+Keep the original AI master key. Stop submissions and drain the old workers.
+Back up PostgreSQL and take a consistent SQLite backup including WAL changes.
+Use the same DB_DSN, master key and tenant for migration and runtime.
+Self-hosted Compose uses `AI_SERVICE_TENANT=local`. The development SaaS
+uses the original `octopus-service` principal. The migration is for the
+legacy http://sepilens:8080 identity and an empty native AI store.
+Run the new image with an offline writable SQLite copy mounted at /migration
+and override the entrypoint with the following command.
+
+```sh
+/app/yijian-server migrate-legacy-ai /migration/legacy.db
+```
+
+Verify profile decryption and counts before starting YiJian. Test the settings
+and history endpoints. Retain the snapshot and previous deployment for rollback.
+Restore both stores together if reverting after new writes. Do not start both
+sets of workers at the same time.
+
 Only `sepiida-agent` runs as a lightweight host watcher for workflow archives.
 
 > **In-place upgrades from legacy Octopus deployments**: keep your existing

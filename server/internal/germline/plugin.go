@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	airuntime "github.com/SchemaBio/Octopus/pkg/ai/runtime"
 	octapp "github.com/SchemaBio/Octopus/pkg/app"
 	octconfig "github.com/SchemaBio/Octopus/pkg/config"
 	octengine "github.com/SchemaBio/Octopus/pkg/resultengine"
@@ -124,6 +125,10 @@ func (*Plugin) PostMigrate(db *gorm.DB) error {
 	return nil
 }
 
+func (*Plugin) ConfigureAI(rt *airuntime.Runtime, deps *octapp.CoreDeps) error {
+	return assistance.BindRuntime(deps.DB, rt)
+}
+
 // RegisterRoutes mounts all YiJian germline HTTP routes onto /api/v1.
 func (*Plugin) RegisterRoutes(_ *gin.Engine, v1 *gin.RouterGroup, deps *octapp.CoreDeps) error {
 	if deps != nil && deps.RetentionTracker != nil {
@@ -142,7 +147,6 @@ func (*Plugin) StartWorkers(ctx context.Context, deps *octapp.CoreDeps) ([]func(
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
 
-	stopSepiLens := assistance.StartProcess(workerCtx)
 	aiService := assistance.New(deps.DB, cfg.ExternalAuth.Enabled, cfg.Overlay.BaseURL, cfg.Overlay.SharedSecret)
 	waitAI := aiService.Start(workerCtx)
 
@@ -173,7 +177,7 @@ func (*Plugin) StartWorkers(ctx context.Context, deps *octapp.CoreDeps) ([]func(
 			waitDelivery()
 			waitSepiida()
 			waitAI()
-			stopSepiLens()
+
 		},
 	}, nil
 }

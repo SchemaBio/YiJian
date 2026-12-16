@@ -40,22 +40,6 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
 
-  # Internal service. Keep the token and master key paired with YiJian.
-  sepilens:
-    image: schemabio/sepilens:latest
-    restart: unless-stopped
-    environment:
-      SEPILENS_PRINCIPALS: '{"${AI_ASSISTANCE_TOKEN}":{"tenant":"local","actor":"octopus","role":"admin","submit_evidence":true}}'
-      SEPILENS_MASTER_KEY: ${AI_ASSISTANCE_MASTER_KEY:?run deploy.sh init}
-    volumes: ["sepilens-data:/app/data"]
-    ports: ["127.0.0.1:${SEPILENS_PORT:-18081}:8080"]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-T", "3", "--spider", "http://127.0.0.1:8080/readyz"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 10s
-
   # Unified single-port YiJian container: Go yijian-server owns :3000 (serving /api/* and
   # /health directly) and reverse-proxies UI traffic to internal Next.js (127.0.0.1:3001).
   yijian:
@@ -90,8 +74,12 @@ services:
       SEPIIDA_ENABLED: "true"
       SEPIIDA_URL: http://sepiida-server:9090
       SEPIIDA_QUERY_KEY: ${SEPIIDA_QUERY_KEY:?run deploy.sh init}
-      AI_ASSISTANCE_BASE_URL: http://sepilens:8080
-      AI_ASSISTANCE_TOKEN: ${AI_ASSISTANCE_TOKEN:?run deploy.sh init}
+      AI_ENABLED: "true"
+      AI_SERVICE_TENANT: local
+      AI_ASSISTANCE_EVIDENCE_CHAIN_ENABLED: ${AI_ASSISTANCE_EVIDENCE_CHAIN_ENABLED:-false}
+      AI_ONLY: "true"
+      AI_STORE_DRIVER: postgres
+      AI_CANDIDATE_ENGINES: ${AI_CANDIDATE_ENGINES:-acmg_amp_2015,cnv_gain_2020,cnv_loss_2020}
       AI_ASSISTANCE_MASTER_KEY: ${AI_ASSISTANCE_MASTER_KEY:?run deploy.sh init}
       IGV_HG19_FASTA_PATH: ${IGV_HG19_FASTA_PATH:-}
       IGV_HG38_FASTA_PATH: ${IGV_HG38_FASTA_PATH:-}
@@ -124,7 +112,6 @@ services:
 # Persistent databases. A normal compose down preserves these volumes.
 volumes:
   postgres18-data:
-  sepilens-data:
 
 # Names here must match the Sepiida file paths above. Values come from init.
 secrets:

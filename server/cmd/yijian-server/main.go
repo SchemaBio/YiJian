@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/SchemaBio/YiJian/server/internal/assistance"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +25,17 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate-legacy-ai" {
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: migrate-legacy-ai <offline SQLite copy>")
+			os.Exit(2)
+		}
+		if err := assistance.MigrateLegacyAI(context.Background(), os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	plugin := germline.NewPlugin(germline.CLICommands{
 		ExampleTemplate:            runExampleTemplateCommand,
 		ResearchRetentionPreflight: runResearchRetentionPreflight,

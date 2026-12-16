@@ -180,6 +180,7 @@ func integrationServiceWithHPO(t *testing.T, hpo http.HandlerFunc) (*Service, *a
 	t.Setenv("AI_ASSISTANCE_TOKEN_FILE", "")
 	t.Setenv("AI_ASSISTANCE_BILLING_ENABLED", "false")
 	s := New(db, true, "", "")
+	s.Client = &Client{server.URL, "token", server.Client()}
 	// Most lifecycle tests exercise the unbilled legacy path. Paid HPO tests
 	// explicitly enable production billing and provide an isolated overlay.
 	s.HPOBilling = false

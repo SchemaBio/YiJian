@@ -103,7 +103,7 @@ func (s *Service) SavedLegacySVCResult(ctx context.Context, scope, taskID, rowID
 			Variant  map[string]interface{} `json:"variant"`
 		} `json:"annotations"`
 	}
-	if _, err := s.Client.Call(ctx, "GET", "/v2/evaluations/"+r.JobID+"/evidence", "", nil, &snapshot); err != nil {
+	if _, err := s.call(ctx, "GET", "/v2/evaluations/"+r.JobID+"/evidence", "", nil, &snapshot); err != nil {
 		return nil, fmt.Errorf("original SVC evidence is unavailable; result was not changed")
 	}
 	if snapshot.EvaluationID != r.JobID || snapshot.Annotations.EngineID != "svc_v4" || !sameSVCVariant(snapshot.Annotations.Variant, expected) {

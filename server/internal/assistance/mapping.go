@@ -20,7 +20,7 @@ func assembly(s string) string {
 	return ""
 }
 
-// BuildPayload exposes only SepiLens AI execution. Local evaluation is never
+// BuildPayload exposes only AI-assisted execution. Local evaluation is never
 // submitted, and an AI failure must never be replaced with its local baseline.
 func BuildPayload(in Input, profile string) (string, map[string]any, error) {
 	switch in.Locale {
