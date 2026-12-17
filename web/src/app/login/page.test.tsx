@@ -343,3 +343,16 @@ it('displays submitted notice in-place after successful SaaS registration and re
   expect(screen.getByRole('heading', { name: '登录' })).toBeInTheDocument();
   expect(screen.getByLabelText('邮箱')).toHaveValue('submitted@example.org');
 });
+
+it.each(['squid', 'octopus'] as const)('displays 2026 copyright footer in %s mode without 2024 range', (backend) => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-17T00:00:00Z'));
+    state.backend = backend;
+    render(<LoginPage />);
+    expect(screen.getByText('© 2026 SchemaBio。保留所有权利。')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('2024');
+  } finally {
+    vi.useRealTimers();
+  }
+});

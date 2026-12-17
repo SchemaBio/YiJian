@@ -12,6 +12,8 @@ export interface AuthLayoutProps {
 
 export function AuthLayout({ children }: AuthLayoutProps) {
   const t = useText();
+  const currentYear = new Date().getFullYear();
+  const copyrightYears = currentYear > 2026 ? `2026–${currentYear}` : '2026';
 
   return (
     <div className="yj-modern yj-public-shell relative flex min-h-screen">
@@ -35,7 +37,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
           {children}
 
           <p className="mt-8 text-center text-xs text-[var(--yj-text-muted)] lg:hidden">
-            © 2024–{new Date().getFullYear()}  {t("interface.schemabioAllRightsReservedfbafaf")}
+            © {copyrightYears} {t("interface.schemabioAllRightsReservedfbafaf")}
           </p>
         </div>
       </div>
