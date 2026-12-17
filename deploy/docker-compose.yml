@@ -1,11 +1,10 @@
 # SchemaBio YiJian single-image self-hosted deployment.
-# Load .generated/runtime.env as the second --env-file for credentials.
-# Keep the project name stable to keep using the same named data volumes.
+# Run `bash ./deploy.sh init && bash ./deploy.sh install` from this directory.
+# Keep the project name stable to reuse the same PostgreSQL data volume.
 name: schemabio-yijian
+
 services:
   postgres:
-    # Keep the major version and volume layout paired. A new major needs its own
-    # initialization or a database migration.
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
@@ -13,19 +12,17 @@ services:
       OCTOPUS_DB_PASSWORD: ${OCTOPUS_DB_PASSWORD:?run deploy.sh init}
       SEPIIDA_DB_PASSWORD: ${SEPIIDA_DB_PASSWORD:?run deploy.sh init}
     volumes:
-      # PostgreSQL 18 expects the volume at this parent directory. The scripts
-      # below create both app databases and roles on first initialization only.
       - postgres18-data:/var/lib/postgresql
       - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
       - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/10-init-databases.sql.template:ro
-    ports: ["127.0.0.1:${POSTGRES_PORT:-54320}:5432"]
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54320}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 30
 
-  # Keep internal hostnames, ports and database names aligned with the services.
   sepiida-server:
     image: schemabio/sepiida-server:latest
     restart: unless-stopped
@@ -34,14 +31,19 @@ services:
       SEPIIDA_AUTH_MODE: static
       SEPIIDA_AGENT_KEY_FILE: /run/secrets/sepiida-agent-key
       SEPIIDA_QUERY_KEY_FILE: /run/secrets/sepiida-query-key
-    # Compose mounts the generated keys as files under /run/secrets.
-    secrets: [sepiida-agent-key, sepiida-query-key]
-    ports: ["127.0.0.1:${SEPIIDA_PORT:-9090}:9090"]
+    secrets:
+      - sepiida-agent-key
+      - sepiida-query-key
+    ports:
+      - "127.0.0.1:${SEPIIDA_PORT:-9090}:9090"
     depends_on:
-      postgres: {condition: service_healthy}
+      postgres:
+        condition: service_healthy
 
-  # Unified single-port YiJian container: Go yijian-server owns :3000 (serving /api/* and
-  # /health directly) and reverse-proxies UI traffic to internal Next.js (127.0.0.1:3001).
+  # Single-port unified YiJian image (Go API + Next.js UI + MiniWDL + embedded AI runtime).
+  # Built-in defaults cover YIJIAN_RUN_MODE=all, PORT=3000, SCHEMABIO_PRODUCT=germline,
+  # DB_DRIVER=postgres, STORAGE_PROVIDER=local, SEPIIDA_ENABLED=true, PARQUET_ENABLED=true,
+  # AI_STORE_DRIVER=postgres, MINIWDL_PATH, and YIJIAN_API_URL=/api.
   yijian:
     image: ${YIJIAN_IMAGE:-schemabio/yijian:latest}
     restart: unless-stopped
@@ -49,73 +51,63 @@ services:
       - "${DOCKER_GID:-0}"
     working_dir: ${DATA_ROOT:-./data}/output
     environment:
-      YIJIAN_RUN_MODE: all
-      SCHEMABIO_PRODUCT: germline
-      PORT: "3000"
-      WEB_INTERNAL_PORT: "3001"
-      GIN_MODE: ${OCTOPUS_GIN_MODE:-debug}
-      ALLOW_INSECURE_DEV: ${OCTOPUS_ALLOW_INSECURE_DEV:-true}
-      CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:${YIJIAN_PORT:-3000}}
-      DB_DRIVER: postgres
+      # Database & auth
       DB_DSN: "host=postgres user=octopus password=${OCTOPUS_DB_PASSWORD:?run deploy.sh init} dbname=octopus port=5432 sslmode=disable TimeZone=Asia/Shanghai"
-      OUTPUT_DIR: ${DATA_ROOT:-./data}/output
-      TEMPLATE_DIR: ${WORKFLOW_HOST_DIR:-./workflows}
-      WORKFLOW_REFERENCE_DIR: ${WORKFLOW_REFERENCE_DIR:-./database}
-      ARCHIVE_DIR: ${DATA_ROOT:-./data}/archive
-      ARCHIVE_CLEANUP: ${ARCHIVE_CLEANUP:-false}
-      DEFAULT_EXECUTOR: ${DEFAULT_EXECUTOR:-local}
-      MINIWDL_PATH: /opt/miniwdl/bin/miniwdl
-      DOCKER_CONFIG: ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}
-      MINIWDL__DOCKER_SWARM__AUTO_INIT: "true"
-      STORAGE_PROVIDER: local
-      STORAGE_LOCAL_DIR: ${DATA_ROOT:-./data}/uploads
-      UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-20480}
-      DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-0}
-      SEPIIDA_ENABLED: "true"
-      SEPIIDA_URL: http://sepiida-server:9090
-      SEPIIDA_QUERY_KEY: ${SEPIIDA_QUERY_KEY:?run deploy.sh init}
-      AI_ENABLED: "true"
-      AI_SERVICE_TENANT: local
-      AI_ASSISTANCE_EVIDENCE_CHAIN_ENABLED: ${AI_ASSISTANCE_EVIDENCE_CHAIN_ENABLED:-false}
-      AI_ALLOW_PRIVATE_ENDPOINTS: ${AI_ALLOW_PRIVATE_ENDPOINTS:-false}
-      AI_EXPERIMENTAL_SVC_ENABLED: ${AI_EXPERIMENTAL_SVC_ENABLED:-true}
-      AI_ONLY: "true"
-      AI_STORE_DRIVER: postgres
-      AI_CANDIDATE_ENGINES: ${AI_CANDIDATE_ENGINES:-acmg_amp_2015,cnv_gain_2020,cnv_loss_2020}
-      AI_ASSISTANCE_MASTER_KEY: ${AI_ASSISTANCE_MASTER_KEY:?run deploy.sh init}
-      IGV_HG19_FASTA_PATH: ${IGV_HG19_FASTA_PATH:-}
-      IGV_HG38_FASTA_PATH: ${IGV_HG38_FASTA_PATH:-}
-      IGV_REFERENCE_PROXY_BASE_URL: ${IGV_REFERENCE_PROXY_BASE_URL:-}
-      PARQUET_ENABLED: ${PARQUET_ENABLED:-true}
-      PARQUET_CACHE_DIR: ${PARQUET_CACHE_DIR:-${DATA_ROOT:-./data}/parquet-cache}
       JWT_SECRET: ${OCTOPUS_JWT_SECRET:?run deploy.sh init}
       JWT_COOKIE_SECURE: ${OCTOPUS_COOKIE_SECURE:-false}
       CREATE_DEFAULT_ADMIN: "true"
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@schemabio.local}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?run deploy.sh init}
-      EXTERNAL_AUTH_ENABLED: "false"
-      OVERLAY_ENABLED: "false"
-      YIJIAN_API_URL: ${YIJIAN_BROWSER_API_URL:-/api}
-      YIJIAN_SERVER_API_URL: http://127.0.0.1:3000/api
+
+      # HTTP / origin mode (derived by deploy.sh from PUBLIC_ORIGIN)
+      GIN_MODE: ${OCTOPUS_GIN_MODE:-debug}
+      ALLOW_INSECURE_DEV: ${OCTOPUS_ALLOW_INSECURE_DEV:-true}
+      CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:${YIJIAN_PORT:-3000}}
       YIJIAN_DEFAULT_LOCALE: ${YIJIAN_DEFAULT_LOCALE:-zh-CN}
+
+      # Host-mirrored paths for MiniWDL sibling containers
+      OUTPUT_DIR: ${DATA_ROOT:-./data}/output
+      ARCHIVE_DIR: ${DATA_ROOT:-./data}/archive
+      STORAGE_LOCAL_DIR: ${DATA_ROOT:-./data}/uploads
+      PARQUET_CACHE_DIR: ${DATA_ROOT:-./data}/parquet-cache
+      TEMPLATE_DIR: ${WORKFLOW_HOST_DIR:-./workflows}
+      WORKFLOW_REFERENCE_DIR: ${WORKFLOW_REFERENCE_DIR:-./database}
+      DEFAULT_EXECUTOR: ${DEFAULT_EXECUTOR:-local}
+      DOCKER_CONFIG: ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}
+      MINIWDL__DOCKER_SWARM__AUTO_INIT: "true"
+      UPLOAD_MAX_SIZE_MB: ${UPLOAD_MAX_SIZE_MB:-0}
+      IGV_HG19_FASTA_PATH: ${IGV_HG19_FASTA_PATH:-}
+      IGV_HG38_FASTA_PATH: ${IGV_HG38_FASTA_PATH:-}
+
+      # Sepiida progress collector
+      SEPIIDA_URL: http://sepiida-server:9090
+      SEPIIDA_QUERY_KEY: ${SEPIIDA_QUERY_KEY:?run deploy.sh init}
+
+      # Embedded germline AI runtime
+      AI_ENABLED: "true"
+      AI_ONLY: "true"
+      AI_SERVICE_TENANT: local
+      AI_CANDIDATE_ENGINES: ${AI_CANDIDATE_ENGINES:-acmg_amp_2015,cnv_gain_2020,cnv_loss_2020}
+      AI_ASSISTANCE_MASTER_KEY: ${AI_ASSISTANCE_MASTER_KEY:?run deploy.sh init}
+      AI_ALLOW_PRIVATE_ENDPOINTS: ${AI_ALLOW_PRIVATE_ENDPOINTS:-false}
+      AI_EXPERIMENTAL_SVC_ENABLED: ${AI_EXPERIMENTAL_SVC_ENABLED:-true}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${DATA_ROOT:-./data}:${DATA_ROOT:-./data}
       - ${WORKFLOW_HOST_DIR:-./workflows}:${WORKFLOW_HOST_DIR:-./workflows}
       - ${WORKFLOW_REFERENCE_DIR:-./database}:${WORKFLOW_REFERENCE_DIR:-./database}:ro
-      - ${PARQUET_CACHE_DIR:-${DATA_ROOT:-./data}/parquet-cache}:${PARQUET_CACHE_DIR:-${DATA_ROOT:-./data}/parquet-cache}
       - ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}:${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}:ro
     ports:
       - "127.0.0.1:${YIJIAN_PORT:-3000}:3000"
     depends_on:
-      postgres: {condition: service_healthy}
-      sepiida-server: {condition: service_started}
+      postgres:
+        condition: service_healthy
+      sepiida-server:
+        condition: service_healthy
 
-# Persistent databases. A normal compose down preserves these volumes.
 volumes:
   postgres18-data:
 
-# Names here must match the Sepiida file paths above. Values come from init.
 secrets:
   sepiida-agent-key:
     environment: SEPIIDA_AGENT_KEY

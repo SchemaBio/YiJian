@@ -11,7 +11,7 @@ touch "$TEST_DIR/workflows/conf/local.cfg"
 cat >"$TEST_DIR/bin/docker" <<'EOF'
 #!/bin/sh
 if [ "${2:-}" != "version" ]; then
-  printf '%s\n' "$YIJIAN_BROWSER_API_URL" > "$PWD/browser-api-url"
+  printf '%s:%s\n' "$OCTOPUS_GIN_MODE" "$OCTOPUS_COOKIE_SECURE" > "$PWD/runtime-mode"
 fi
 EOF
 chmod +x "$TEST_DIR/bin/docker"
@@ -55,7 +55,7 @@ fi
 grep -Fq 'IGV_HG38_FASTA_PATH must point to' "$TEST_DIR/check.log"
 sed -i '/^IGV_HG38_FASTA_PATH=/d' "$TEST_DIR/.env"
 
-[ "$(cat "$TEST_DIR/browser-api-url")" = "/api" ]
+[ "$(cat "$TEST_DIR/runtime-mode")" = "debug:false" ]
 [ "$(cat "$TEST_DIR/.generated/miniwdl-docker/config.json")" = '{}' ]
 [ -d "$TEST_DIR/data/parquet-cache" ]
 
@@ -89,7 +89,7 @@ sed -i '/^MINIWDL_DOCKER_CONFIG=/d' "$TEST_DIR/.env"
 
 sed -i 's|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=https://self-hosted.test|' "$TEST_DIR/.env"
 (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >/dev/null)
-[ "$(cat "$TEST_DIR/browser-api-url")" = "/api" ]
+[ "$(cat "$TEST_DIR/runtime-mode")" = "release:true" ]
 
 sed -i 's|^PUBLIC_ORIGIN=.*|PUBLIC_ORIGIN=http://self-hosted.test|' "$TEST_DIR/.env"
 if (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >/dev/null 2>&1); then

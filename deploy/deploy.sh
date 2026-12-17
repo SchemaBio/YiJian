@@ -136,17 +136,15 @@ check_config() {
     OCTOPUS_GIN_MODE=debug
     OCTOPUS_ALLOW_INSECURE_DEV=true
     OCTOPUS_COOKIE_SECURE=false
-    YIJIAN_BROWSER_API_URL=/api
   elif [[ "$PUBLIC_ORIGIN" =~ ^https://[^/@?#[:space:]]+$ ]]; then
     [[ "$PUBLIC_ORIGIN" != *example.com* ]] || die "PUBLIC_ORIGIN still contains a placeholder"
     OCTOPUS_GIN_MODE=release
     OCTOPUS_ALLOW_INSECURE_DEV=false
     OCTOPUS_COOKIE_SECURE=true
-    YIJIAN_BROWSER_API_URL=/api
   else
     die "PUBLIC_ORIGIN must be an HTTP loopback origin or an HTTPS origin without a path"
   fi
-  export PUBLIC_ORIGIN OCTOPUS_GIN_MODE OCTOPUS_ALLOW_INSECURE_DEV OCTOPUS_COOKIE_SECURE YIJIAN_BROWSER_API_URL
+  export PUBLIC_ORIGIN OCTOPUS_GIN_MODE OCTOPUS_ALLOW_INSECURE_DEV OCTOPUS_COOKIE_SECURE
 
   resolve_paths
   DEFAULT_EXECUTOR="${DEFAULT_EXECUTOR:-local}"
@@ -173,14 +171,9 @@ check_config() {
     [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || die "service ports must be integers from 1 to 65535"
   done
 
-  PARQUET_CACHE_DIR="${PARQUET_CACHE_DIR:-$DATA_ROOT/parquet-cache}"
-  export PARQUET_CACHE_DIR
-  if [ "${PARQUET_ENABLED:-true}" = true ]; then
-    [[ "$PARQUET_CACHE_DIR" = /* ]] || die "PARQUET_CACHE_DIR must be an absolute path"
-    mkdir -p "$PARQUET_CACHE_DIR" || die "could not create PARQUET_CACHE_DIR"
-    [ -w "$PARQUET_CACHE_DIR" ] && [ -x "$PARQUET_CACHE_DIR" ] ||
-      die "PARQUET_CACHE_DIR must be writable and searchable"
-  fi
+  mkdir -p "$DATA_ROOT/parquet-cache" || die "could not create $DATA_ROOT/parquet-cache"
+  [ -w "$DATA_ROOT/parquet-cache" ] && [ -x "$DATA_ROOT/parquet-cache" ] ||
+    die "$DATA_ROOT/parquet-cache must be writable and searchable"
   if [ -z "${MINIWDL_DOCKER_CONFIG:-}" ]; then
     MINIWDL_DOCKER_CONFIG="$GENERATED_DIR/miniwdl-docker"
     mkdir -p "$MINIWDL_DOCKER_CONFIG"
