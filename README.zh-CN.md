@@ -7,7 +7,7 @@
 ## 仓库目录结构
 
 - `web/` — Next.js 16 遗传病前端应用（DuckDB-WASM、IGV、变异审核与报告界面）
-- `server/` — Go 遗传病特化后端（`cmd/yijian-server`），通过 `Octopus/pkg/app` + `internal/germline` 插件构建单二进制（涵盖家系模型、7 类遗传变异、ACMG/SVC v4、HPO/SepiLens 评估集成，并完整保留存量 `octopus` 数据库原地无损升级钩子）
+- `server/` — Go 遗传病特化后端（`cmd/yijian-server`），通过 `Octopus/pkg/app` + `internal/germline` 插件构建单二进制（涵盖家系模型、7 类遗传变异，以及基于 Octopus AI Runtime 内置的 ACMG/CNV/实验性 SVC v4 与 HPO 评估，并完整保留存量 `octopus` 数据库原地无损升级钩子）
 - `deploy/` — 开源自部署 Docker Compose 配置（保持 `postgres18-data` 卷与 `octopus` 库名兼容，支持原地平滑升级）
 
 采用 [Apache License 2.0](./LICENSE)。
@@ -77,7 +77,7 @@ NEXT_PUBLIC_BACKEND=octopus
 
 旧部署可能仍设置 `YIJIAN_BACKEND_FLAVOR`。新配置应使用 `YIJIAN_BACKEND`。
 
-任务详情路由会在服务端核验任务。Docker 默认访问 `http://octopus:8080/api`。自定义网络或端口时，设置仅服务端使用的 `YIJIAN_SERVER_API_URL`，不要填写浏览器里的 localhost 地址。
+任务详情路由会在服务端核验任务。一体化 `all` 模式下容器默认经回环访问 `http://127.0.0.1:3000/api`；拆分部署或自定义网络/端口时，设置仅服务端使用的 `YIJIAN_SERVER_API_URL`，不要填写浏览器里的 localhost 地址。
 
 其他运行时配置，默认值来自 `.env.example` 和 `docker-entrypoint.sh`：
 
@@ -140,7 +140,7 @@ node scripts/check-i18n.cjs
 
 平台管理员可在「平台管理」中逐项分配九项业务权限，管理员始终拥有全部权限。新建、自行注册及已有普通账户默认只读。所有用户均可浏览、查询和下载本实例共享的业务数据；获得对应权限后，可以管理其他本地用户创建的资源。个人偏好和账户凭据仍然独立。
 
-上线时先更新 Octopus 数据库及后端，再更新 YiJian。授权变更对后续接口请求立即生效，无需重新登录；窗口重新获得焦点或遇到权限拒绝时，界面会刷新授权。撤权不会停止已经运行的任务。
+统一 `yijian` 容器启动时会自动执行数据库迁移。授权变更对后续接口请求立即生效，无需重新登录；窗口重新获得焦点或遇到权限拒绝时，界面会刷新授权。撤权不会停止已经运行的任务。
 
 ## VCF2Anno
 

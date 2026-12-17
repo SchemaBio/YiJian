@@ -25,10 +25,10 @@ Self-hosted Compose uses `AI_SERVICE_TENANT=local`. The development SaaS
 uses the original `octopus-service` principal. The migration is for the
 legacy http://sepilens:8080 identity and an empty native AI store.
 Run the new image with an offline writable SQLite copy mounted at /migration
-and override the entrypoint with the following command.
+and pass the maintenance subcommand directly (or invoke `/app/yijian-server` directly):
 
 ```sh
-/app/yijian-server migrate-legacy-ai /migration/legacy.db
+migrate-legacy-ai /migration/legacy.db
 ```
 
 Verify profile decryption and counts before starting YiJian. Test the settings

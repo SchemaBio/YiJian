@@ -7,7 +7,7 @@ Open-source full-stack germline bioinformatics analysis and variant interpretati
 ## Repository Layout
 
 - `web/` — Next.js 16 germline web application (DuckDB-WASM, IGV, variant review & reporting UI)
-- `server/` — Go germline backend (`cmd/yijian-server`), built as a single binary via `Octopus/pkg/app` + `internal/germline` plugin (pedigree, 7 germline variant classes, ACMG/SVC v4, HPO/SepiLens integration, and 100% in-place PostgreSQL `octopus` DB upgrade compatibility)
+- `server/` — Go germline backend (`cmd/yijian-server`), built as a single binary via `Octopus/pkg/app` + `internal/germline` plugin (pedigree, 7 germline variant classes, ACMG/CNV/experimental SVC v4 & HPO embedded on Octopus AI Runtime, and 100% in-place PostgreSQL `octopus` DB upgrade compatibility)
 - `deploy/` — Self-hosted Docker Compose topology (`postgres18-data` volume & `octopus` database preserved for zero-ETL upgrades)
 
 Licensed under the [Apache License 2.0](./LICENSE).
@@ -75,7 +75,7 @@ NEXT_PUBLIC_BACKEND=octopus
 
 Older deployments may still set `YIJIAN_BACKEND_FLAVOR`. New configuration should use `YIJIAN_BACKEND`.
 
-Task-detail routes verify the task on the server. Docker defaults to `http://octopus:8080/api`. For a custom network or port, set the server-only `YIJIAN_SERVER_API_URL`. Do not put a browser-side localhost address there.
+Task-detail routes verify the task on the server. In unified `all` mode, the container defaults to `http://127.0.0.1:3000/api` over container loopback. For split deployments or a custom network/port, set the server-only `YIJIAN_SERVER_API_URL`. Do not put a browser-side localhost address there.
 
 Other runtime settings, with defaults from `.env.example` and `docker-entrypoint.sh`:
 
@@ -132,7 +132,7 @@ Reverse proxy, TLS, and public access control are the deployer’s responsibilit
 
 The platform administrator can assign nine independent business permissions in Platform Management. Administrators always have every permission. All ordinary accounts, including existing accounts and self-registered users, start read-only. Users can browse, query and download local business data shared across the instance; granted permissions allow managing resources created by other local users. Personal preferences and credentials remain private.
 
-Deploy the Octopus database/backend update before YiJian. Permission changes take effect on subsequent API requests without signing in again; the interface refreshes permissions on window focus and permission errors. Running tasks continue after revocation.
+Database migrations run automatically on startup of the unified `yijian` container. Permission changes take effect on subsequent API requests without signing in again; the interface refreshes permissions on window focus and permission errors. Running tasks continue after revocation.
 
 ## VCF2Anno
 

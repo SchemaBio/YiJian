@@ -496,7 +496,7 @@ export function CNVDetailPanel({
                                     {item.status && <span className="text-fg-muted">· {item.status}</span>}
                                     {item.score_hundredths !== undefined && (
                                       <span className="font-mono text-fg-default">
-                                        {item.score_hundredths >= 0 ? '+' : ''}{(item.score_hundredths / 100).toFixed(2)} 分
+                                        {item.score_hundredths >= 0 ? '+' : ''}{(item.score_hundredths / 100).toFixed(2)} {t('tasks.cnvPointsUnit')}
                                       </span>
                                     )}
                                   </div>

@@ -66,8 +66,10 @@ ARG TARGETOS
 ARG TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
+    MOD_FLAG="-mod=readonly"; \
+    if [ -f /octopus/go.mod ]; then MOD_FLAG="-mod=mod"; fi; \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -mod=mod -trimpath -ldflags="-s -w -buildid=" -o /out/yijian-server ./cmd/yijian-server
+    go build ${MOD_FLAG} -trimpath -ldflags="-s -w -buildid=" -o /out/yijian-server ./cmd/yijian-server
 
 # ---- Stage 3: Build Lean MiniWDL Venv (no pip/setuptools/build-base in runtime) ----
 FROM alpine:3.22 AS miniwdl-builder
@@ -153,7 +155,8 @@ COPY --from=web-builder --chown=1000:1000 /src/web/scripts/phenotype /app/web/sc
 COPY --chown=1000:1000 docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh
 
-COPY server/knowledge/hpo /app/knowledge/hpo
+COPY --chown=1000:1000 server/knowledge/hpo/hpo_names.txt server/knowledge/hpo/README.md server/knowledge/hpo/manifest.json /app/knowledge/hpo/
+RUN ln -s /app/web/public/hpo_terms_cn.json /app/knowledge/hpo/hpo_terms_cn.json
 ENV AI_HPO_KNOWLEDGE_DIR=/app/knowledge/hpo
 
 USER 1000:1000

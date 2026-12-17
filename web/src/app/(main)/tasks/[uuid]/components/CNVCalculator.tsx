@@ -148,7 +148,7 @@ export function CNVCalculator({
   if (cnv.type === 'Normal' || cnv.type === 'Unknown') {
     return (
       <div className="rounded-lg border border-border-subtle p-6 text-center text-fg-muted text-sm">
-        正常或未知类型的 CNV 变异无需进行 ClinGen 致病性打分。
+        {t("tasks.cnvNormalOrUnknownNoScore")}
       </div>
     );
   }
@@ -218,7 +218,7 @@ export function CNVCalculator({
         {/* Gain / Loss 计算器类型手动切换 */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-canvas-subtle p-2.5">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-fg-muted">计算器模式:</span>
+            <span className="text-xs font-semibold text-fg-muted">{t("tasks.cnvCalculatorMode")}:</span>
             <div className="inline-flex rounded-md border border-border-subtle bg-canvas-default p-0.5">
               <button
                 type="button"
@@ -230,8 +230,8 @@ export function CNVCalculator({
                     : 'text-fg-muted hover:text-fg-default'
                 }`}
               >
-                缺失 (Loss) 计算器
-                {cnv.type === 'Deletion' && <span className="ml-1 text-[10px] opacity-80">(检出结果)</span>}
+                {t("tasks.cnvLossCalculator")}
+                {cnv.type === 'Deletion' && <span className="ml-1 text-[10px] opacity-80">({t("tasks.cnvDetectedCall")})</span>}
               </button>
               <button
                 type="button"
@@ -243,13 +243,13 @@ export function CNVCalculator({
                     : 'text-fg-muted hover:text-fg-default'
                 }`}
               >
-                重复/扩增 (Gain) 计算器
-                {cnv.type === 'Amplification' && <span className="ml-1 text-[10px] opacity-80">(检出结果)</span>}
+                {t("tasks.cnvGainCalculator")}
+                {cnv.type === 'Amplification' && <span className="ml-1 text-[10px] opacity-80">({t("tasks.cnvDetectedCall")})</span>}
               </button>
             </div>
           </div>
           <span className="text-[11px] text-fg-subtle">
-            默认检出: {cnv.type === 'Deletion' ? '缺失 (Deletion)' : cnv.type === 'Amplification' ? '重复/扩增 (Amplification)' : cnv.type}
+            {t("tasks.cnvDefaultDetected")}: {cnv.type === 'Deletion' ? t("tasks.cnvTypeDeletion") : cnv.type === 'Amplification' ? t("tasks.cnvTypeAmplification") : cnv.type}
           </span>
         </div>
 

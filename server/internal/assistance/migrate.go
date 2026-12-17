@@ -11,8 +11,38 @@ import (
 	"github.com/SchemaBio/YiJian/server/internal/germlineai"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"os"
+	"strings"
 	"time"
 )
+
+func migrationMasterKey() string {
+	if k := readSecret("AI_ASSISTANCE_MASTER_KEY"); k != "" {
+		return k
+	}
+	return readSecret("AI_MASTER_KEY")
+}
+
+func migrationAllowPrivate() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("AI_ALLOW_PRIVATE_ENDPOINTS")), "true") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("AI_ASSISTANCE_ALLOW_PRIVATE_ENDPOINTS")), "true")
+}
+
+func legacyUpstreamIDs() []string {
+	urls := []string{"http://sepilens:8080", "http://127.0.0.1:18081"}
+	if extra := strings.TrimRight(strings.TrimSpace(os.Getenv("AI_LEGACY_UPSTREAM_URL")), "/"); extra != "" {
+		urls = append(urls, extra)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(urls))
+	for _, u := range urls {
+		if seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, fmt.Sprintf("%x", sha256.Sum256([]byte(u))))
+	}
+	return out
+}
 
 // MigrateLegacyAI consumes a consistent offline SQLite backup. No legacy job
 // may be picked up by the new workers while it is still owned by the old queue.
@@ -20,7 +50,7 @@ func MigrateLegacyAI(ctx context.Context, path string) error {
 	if f, err := os.Stat(path); err != nil || !f.Mode().IsRegular() || f.Size() == 0 {
 		return errors.New("nonempty SQLite backup required")
 	}
-	key, err := secure.New(readSecret("AI_ASSISTANCE_MASTER_KEY"))
+	key, err := secure.New(migrationMasterKey())
 	if err != nil {
 		return err
 	}
@@ -101,17 +131,18 @@ func MigrateLegacyAI(ctx context.Context, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	oldID := fmt.Sprintf("%x", sha256.Sum256([]byte("http://sepilens:8080")))
 	newID := fmt.Sprintf("%x", sha256.Sum256([]byte("octopus:ai:germline")))
-	for _, table := range []string{"ai_assistance_profiles", "ai_assistance_settings", "ai_assistance_requests"} {
-		if _, err = tx.ExecContext(ctx, "UPDATE "+table+" SET upstream_id=$1 WHERE upstream_id=$2", newID, oldID); err != nil {
-			return err
+	for _, oldID := range legacyUpstreamIDs() {
+		for _, table := range []string{"ai_assistance_profiles", "ai_assistance_settings", "ai_assistance_requests"} {
+			if _, err = tx.ExecContext(ctx, "UPDATE "+table+" SET upstream_id=$1 WHERE upstream_id=$2", newID, oldID); err != nil {
+				return err
+			}
 		}
 	}
 	var profile string
 	err = tx.QueryRowContext(ctx, "SELECT profile_id FROM ai_assistance_settings WHERE configured=true AND upstream_id=$1", newID).Scan(&profile)
 	if err == nil {
-		_, err = dst.GetProfile(ctx, germlineai.Tenant(), profile, 0, false)
+		_, err = dst.GetProfile(ctx, germlineai.Tenant(), profile, 0, migrationAllowPrivate())
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

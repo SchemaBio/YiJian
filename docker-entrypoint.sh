@@ -3,7 +3,7 @@ set -eu
 
 # Forward CLI maintenance subcommands directly to yijian-server.
 case "${1:-}" in
-  example-template|research-retention-preflight|history-backfill|bam-retention|results-parquet|results-import|results-assessment)
+  example-template|research-retention-preflight|history-backfill|bam-retention|results-parquet|results-import|results-assessment|migrate-legacy-ai)
     exec /app/yijian-server "$@"
     ;;
 esac

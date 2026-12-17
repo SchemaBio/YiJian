@@ -96,7 +96,14 @@ func (s *Server) runAIV2(ctx context.Context, t workflow.Task, in evaluationInpu
 	stage := "provider_profile"
 	fail := func(err error) error {
 		result.Usage = ResourceUsage{InputTokens: run.InputTokens, OutputTokens: run.OutputTokens, WebSearches: budget.Count(), DurationMS: time.Since(started).Milliseconds()}
-		audit := map[string]any{"run": run, "proposal": result.AgentProposal, "stage": stage, "citation_aliases": reverse}
+		audit := map[string]any{
+			"run":              run,
+			"proposal":         result.AgentProposal,
+			"stage":            stage,
+			"citation_aliases": reverse,
+			"prompt_version":   result.PromptVersion,
+			"profile_version":  result.ProfileVersion,
+		}
 		if modelFacts != nil {
 			audit["fact_pack"] = modelFacts
 		}
@@ -458,10 +465,11 @@ func (s *Server) runAIV2(ctx context.Context, t workflow.Task, in evaluationInpu
 // Literature outages are missing evidence, not model failures. The model must
 // still complete its contract; cancellation and budget limits remain fatal.
 func (s *Server) modelLiterature(ctx context.Context, query retrieval.Query) ([]evidence.Source, bool, error) {
-	if s.rt.SearchCoordinator() == nil {
+	coord := s.searchCoordinator()
+	if coord == nil {
 		return nil, false, nil
 	}
-	_, found, err := s.rt.SearchCoordinator().Coordinate(ctx, query)
+	_, found, err := coord.Coordinate(ctx, query)
 	if errors.Is(err, retrieval.ErrBudgetExceeded) || ctx.Err() != nil {
 		if ctx.Err() != nil {
 			if query.PreserveRecords {

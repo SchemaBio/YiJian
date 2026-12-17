@@ -127,3 +127,23 @@ func TestNativeRuntime(t *testing.T) {
 	}
 	t.Fatal("job timeout")
 }
+
+func TestMigrationHelpersSupportPrivateEndpointsAndLegacyUpstreams(t *testing.T) {
+	t.Setenv("AI_ASSISTANCE_MASTER_KEY", "")
+	t.Setenv("AI_MASTER_KEY", "fallback-master-key")
+	if got := migrationMasterKey(); got != "fallback-master-key" {
+		t.Fatalf("expected AI_MASTER_KEY fallback, got %q", got)
+	}
+
+	t.Setenv("AI_ALLOW_PRIVATE_ENDPOINTS", "false")
+	t.Setenv("AI_ASSISTANCE_ALLOW_PRIVATE_ENDPOINTS", "true")
+	if !migrationAllowPrivate() {
+		t.Fatal("expected migrationAllowPrivate=true when AI_ASSISTANCE_ALLOW_PRIVATE_ENDPOINTS=true")
+	}
+
+	t.Setenv("AI_LEGACY_UPSTREAM_URL", "http://legacy-ai:18081/")
+	ids := legacyUpstreamIDs()
+	if len(ids) != 3 {
+		t.Fatalf("expected 3 unique legacy upstream IDs, got %d", len(ids))
+	}
+}

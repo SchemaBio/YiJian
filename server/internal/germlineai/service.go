@@ -196,6 +196,7 @@ func (s *Server) dispatch(ctx context.Context, method, path, key string, body an
 			}
 			v["result_kind"] = j.ResultKind
 			v["evaluation_id"] = id
+			v["review_required"] = true
 			if j.Status == store.StatusFailed {
 				v["settlement_eligible"] = false
 				v["delivery_status"] = "failed"

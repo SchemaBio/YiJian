@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/SchemaBio/Octopus/pkg/ai/engine"
+	"github.com/SchemaBio/Octopus/pkg/ai/retrieval"
 	"github.com/SchemaBio/Octopus/pkg/ai/runtime"
 	"github.com/SchemaBio/Octopus/pkg/ai/workflow"
 	"github.com/SchemaBio/YiJian/server/internal/germlineai/assessment"
@@ -22,9 +23,26 @@ type policy struct {
 func (p policy) AllowsCandidateAI(id string) bool { return p.candidates[id] }
 
 type Server struct {
-	rt        *runtime.Runtime
-	cfg       policy
-	extractor *hpo.Extractor
+	rt          *runtime.Runtime
+	cfg         policy
+	extractor   *hpo.Extractor
+	coordinator *retrieval.SearchCoordinator
+}
+
+func (s *Server) SetSearchCoordinator(sc *retrieval.SearchCoordinator) {
+	if s != nil {
+		s.coordinator = sc
+	}
+}
+
+func (s *Server) searchCoordinator() *retrieval.SearchCoordinator {
+	if s.coordinator != nil {
+		return s.coordinator
+	}
+	if s.rt != nil {
+		return s.rt.SearchCoordinator()
+	}
+	return nil
 }
 type domainEngine struct {
 	*Server
@@ -46,6 +64,7 @@ func New(rt *runtime.Runtime) (*Server, error) {
 			return nil, err
 		}
 		exp := id == EngineSVCv4
+		expEnabled := exp && !strings.EqualFold(strings.TrimSpace(os.Getenv("AI_EXPERIMENTAL_SVC_ENABLED")), "false")
 		bill := s.cfg.BillCNVAI
 		if exp {
 			bill = s.cfg.BillSVCAI
@@ -59,15 +78,20 @@ func New(rt *runtime.Runtime) (*Server, error) {
 			Domain:                 "germline",
 			RulesetHash:            hash,
 			PackageDigest:          hash,
-			AIAvailable:            rt.Config().Enabled && (exp || s.cfg.AllowsCandidateAI(string(id))),
+			AIAvailable:            rt.Config().Enabled && (expEnabled || (!exp && s.cfg.AllowsCandidateAI(string(id)))),
 			BillingAvailable:       bill,
 			ForbidClinicalApproval: exp,
-			ExperimentalAvailable:  exp,
+			ExperimentalAvailable:  expEnabled,
 		}
 		if err = rt.RegisterEngine(domainEngine{s, d}); err != nil {
 			return nil, err
 		}
 	}
+	allowFakeIP := rt.Config().AllowFakeIPRetrieval
+	pubmed := newGermlinePubMedRetriever(allowFakeIP)
+	clinvar := newClinVarRetriever(allowFakeIP)
+	s.coordinator = retrieval.NewSearchCoordinator(retrieval.CoordinatorConfig{}, pubmed, clinvar)
+	rt.RegisterRetriever(clinvar)
 	if dir := os.Getenv("AI_HPO_KNOWLEDGE_DIR"); dir != "" {
 		idx, err := hpo.LoadDefaultIndex(dir)
 		if err != nil {

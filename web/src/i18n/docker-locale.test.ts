@@ -12,8 +12,11 @@ suite('container default language', () => {
     const root = resolve('.gotmp'); mkdirSync(root, {recursive: true});
     const dir = mkdtempSync(join(root, 'locale-test-'));
     const configPath = join(dir, 'runtime-config.js');
-    const script = readFileSync('docker-entrypoint.sh', 'utf8').replace(/\r/g, '').replace('/app/public/runtime-config.js', configPath.replaceAll('\\', '/'));
-    const env: NodeJS.ProcessEnv = {...process.env, NEXT_PUBLIC_DEFAULT_LOCALE: undefined, YIJIAN_DEFAULT_LOCALE: locale, NODE_ENV: 'test'};
+    const script = readFileSync(resolve('..', 'docker-entrypoint.sh'), 'utf8')
+      .replace(/\r/g, '')
+      .replace('/app/web/public/runtime-config.js', configPath.replaceAll('\\', '/'))
+      .replace('  cd /app/web\n  exec node server.js', '  exit 0');
+    const env: NodeJS.ProcessEnv = {...process.env, NEXT_PUBLIC_DEFAULT_LOCALE: undefined, YIJIAN_DEFAULT_LOCALE: locale, YIJIAN_RUN_MODE: 'web', NODE_ENV: 'test'};
     try {
       execFileSync(bash, ['-s'], {input: script, env, stdio: ['pipe', 'pipe', 'pipe']});
       const sandbox = {window: {} as {__YIJIAN_CONFIG__?: {DEFAULT_LOCALE: string}}};
