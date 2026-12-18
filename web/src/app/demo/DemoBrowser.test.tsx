@@ -13,6 +13,9 @@ it('uses the actual YiJian shell and logo and links back to the canonical websit
  expect(html).toContain('src="/logo.svg"');
  expect(html).toContain('yj-workspace');
  expect(html).toContain('href="https://www.schema-bio.com/"');
+ expect(html).toContain('bg-accent-emphasis');
+ expect(html).toContain('bg-amber-50');
+ expect(html).toContain('text-amber-800');
  expect(html).not.toContain('demo-shell');
  expect(html).not.toMatch(/href="\/(tasks|samples|pipeline|settings|dashboard)(?:["/])/);
 });
