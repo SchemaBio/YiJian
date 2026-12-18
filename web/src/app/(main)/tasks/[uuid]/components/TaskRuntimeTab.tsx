@@ -13,6 +13,7 @@ import { HoverHint } from '@/components/shared/HoverHint';
 import * as React from 'react';
 import { Tag } from '@/components/shared/Tag';
 import { badgeColors } from '@/components/shared/badge-styles';
+import { formatLocalTimestamp } from '@/lib/date-time';
 import { cn } from '@/lib/utils';
 import { AlertCircle, Clock3, FileText, Loader2, RefreshCw, Server } from 'lucide-react';
 import { tasksApi } from '@/lib/tasks';
@@ -26,10 +27,9 @@ interface TaskRuntimeTabProps {
   onResultImportChange?: () => Promise<void>;
 }
 
-function formatTime(value?: string, t: TextTranslator = chineseText): string {
+function formatTime(value?: string, _t: TextTranslator = chineseText): string {
   if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(t.locale, { hour12: false });
+  return formatLocalTimestamp(value) ?? value;
 }
 
 function statusVariant(status?: string): 'success' | 'warning' | 'danger' | 'neutral' | 'info' {

@@ -29,6 +29,7 @@ type TaskService struct {
 	db              *gorm.DB
 	engine          *octtask.Engine
 	sepiida         *sepiida.Client
+	sepiidaLogs     *sepiida.LogClient
 	overlay         *OverlayClient
 	repo            *repository.TaskRepository
 	importBatchRepo *repository.ResultImportBatchRepository
@@ -61,6 +62,10 @@ func NewTaskServiceWithDeps(cfg *config.Config, db *gorm.DB, engine *octtask.Eng
 	if sepClient == nil && cfg != nil && cfg.Sepiida.Enabled && cfg.Sepiida.QueryKey != "" {
 		sepClient = sepiida.NewClient(cfg.Sepiida.ServerURL, cfg.Sepiida.QueryKey)
 	}
+	var sepLogClient *sepiida.LogClient
+	if cfg != nil && cfg.Sepiida.Enabled && cfg.Sepiida.QueryKey != "" {
+		sepLogClient = sepiida.NewLogClient(cfg.Sepiida.ServerURL, cfg.Sepiida.QueryKey)
+	}
 	if ovClient == nil && cfg != nil {
 		ovClient = NewOverlayClient(cfg.Overlay)
 	}
@@ -73,6 +78,7 @@ func NewTaskServiceWithDeps(cfg *config.Config, db *gorm.DB, engine *octtask.Eng
 		db:              db,
 		engine:          engine,
 		sepiida:         sepClient,
+		sepiidaLogs:     sepLogClient,
 		overlay:         ovClient,
 		repo:            repository.NewTaskRepository(),
 		importBatchRepo: repository.NewResultImportBatchRepository(),
@@ -981,11 +987,24 @@ func (s *TaskService) UpdateTask(ctx context.Context, id string, req *model.Task
 	return &task, nil
 }
 
-// GetTaskLogs retrieves task logs
+// GetTaskLogs retrieves task logs, preferring Sepiida Server when configured.
 func (s *TaskService) GetTaskLogs(ctx context.Context, id string) (string, error) {
 	task, err := s.repo.FindByUUID(id)
 	if err != nil {
 		return "", fmt.Errorf("task not found: %s", id)
+	}
+
+	if s.sepiidaLogs != nil && task.UUID != "" {
+		entry, logErr := s.sepiidaLogs.GetWorkflowLog(ctx, task.UUID, sepiidaWorkflowAgentID(task))
+		if logErr == nil && entry != nil {
+			return entry.Content, nil
+		}
+		if logErr != nil && !errors.Is(logErr, sepiida.ErrNotFound) {
+			return "", logErr
+		}
+	}
+	if task.Executor == model.ExecutorCVM {
+		return "", fmt.Errorf("no log file available")
 	}
 
 	taskOutputDir := filepath.Join(s.cfg.Task.OutputDir, task.UUID)

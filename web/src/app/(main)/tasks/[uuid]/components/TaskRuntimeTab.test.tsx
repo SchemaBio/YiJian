@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tasksApi } from '@/lib/tasks';
+import { formatLocalTimestamp } from '@/lib/date-time';
 import type { TaskProgressResponse } from '@/types/task';
 import { TaskRuntimeTab } from './TaskRuntimeTab';
 import { TaskHeaderView } from './TaskHeaderView';
@@ -235,5 +236,34 @@ describe('TaskRuntimeTab', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('formats header and workflow timestamps in local YYYY-MM-DD HH:mm:ss with uniform header font size', async () => {
+    const createdAt = '2026-12-18T14:43:16+08:00';
+    const completedAt = '2026-12-18T15:07:08+08:00';
+    const expiresAt = '2027-01-17T06:43:16Z';
+    const stepStart = '2026-12-13T11:52:49Z';
+    const task = {
+      id: '00c148c6-505f-4651-b6b6-60b9b819fc85',
+      sampleId: 'cbeb5bb5-1111-4222-8333-123456789abc',
+      name: 'SingleWES', internalId: 'HG002', pipeline: 'SingleWES', pipelineVersion: 'v1',
+      status: 'completed' as const, createdAt, completedAt, expiresAt, createdBy: '1',
+    };
+    getProgress.mockResolvedValue(progressResponse({
+      status: 'completed',
+      tasks: [{ id: '1', workflow_id: task.id, name: 'Align', job_name: 'call-Align', status: 'success', start_time: stepStart }],
+    }));
+
+    render(<>
+      <TaskHeaderView task={task} onBack={vi.fn()} />
+      <TaskRuntimeTab taskId={task.id} initialStatus={task.status} />
+    </>);
+
+    expect(screen.getByText(new RegExp(formatLocalTimestamp(createdAt)!))).toBeInTheDocument();
+    expect(screen.getByText(formatLocalTimestamp(completedAt)!)).toBeInTheDocument();
+    const expiryValue = screen.getByText(formatLocalTimestamp(expiresAt)!);
+    expect(expiryValue).toHaveClass('text-sm');
+    expect(expiryValue).not.toHaveClass('text-xs');
+    expect(await screen.findByText(formatLocalTimestamp(stepStart)!)).toBeInTheDocument();
   });
 });

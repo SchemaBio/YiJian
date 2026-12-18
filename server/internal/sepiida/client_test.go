@@ -1,6 +1,7 @@
 package sepiida
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -114,5 +115,46 @@ func TestJoinURLRejectsUserInfoAndNetworkPathRefs(t *testing.T) {
 	}
 	if _, err := joinURL("http://sepiida.local", "//evil.example/health"); err == nil {
 		t.Fatal("expected network-path reference to be rejected")
+	}
+}
+
+func TestLogClientFetchesAttemptScopedWorkflowLog(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/workflow/log" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer query-key" {
+			t.Fatalf("missing bearer header")
+		}
+		agentID := r.URL.Query().Get("agent_id")
+		switch agentID {
+		case "attempt-1":
+			_, _ = w.Write([]byte(`{"workflow_id":"u:run","uuid":"u","agent_id":"attempt-1","content":"hello\n","byte_size":6}`))
+		case "attempt-wrong":
+			_, _ = w.Write([]byte(`{"workflow_id":"u:run","uuid":"u","agent_id":"attempt-other","content":"stale\n","byte_size":6}`))
+		case "attempt-missing":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("internal-secret"))
+		}
+	}))
+	defer server.Close()
+
+	client := NewLogClient(server.URL, "query-key")
+	got, err := client.GetWorkflowLog(context.Background(), "u", "attempt-1")
+	if err != nil || got == nil || got.Content != "hello\n" {
+		t.Fatalf("unexpected log response: got=%+v err=%v", got, err)
+	}
+	if _, err := client.GetWorkflowLog(context.Background(), "u", "attempt-wrong"); err == nil {
+		t.Fatal("expected mismatched attempt to be rejected")
+	}
+	if _, err := client.GetWorkflowLog(context.Background(), "u", "attempt-missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	_, err = client.GetWorkflowLog(context.Background(), "u", "attempt-err")
+	var statusErr *HTTPStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusServiceUnavailable || strings.Contains(err.Error(), "internal-secret") {
+		t.Fatalf("expected redacted 503 error, got %v", err)
 	}
 }

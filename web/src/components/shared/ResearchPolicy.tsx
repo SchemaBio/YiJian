@@ -5,6 +5,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useText } from '@/i18n/useText';
 import { getRuntimeBackendFlavor } from '@/lib/runtime-config';
 import { formatLocalTimestamp } from '@/lib/date-time';
+import { cn } from '@/lib/utils';
 
 export function ResearchUseBadge() {
   const t = useText();
@@ -66,10 +67,10 @@ export function SampleIdentityNotice({checked,onChange}: {checked:boolean;onChan
     </aside>
   );
 }
-export function ExpiryCell({value, format = 'localized'}: {value?:string; format?:'localized'|'timestamp'}) {
+export function ExpiryCell({value, format = 'localized', className}: {value?:string; format?:'localized'|'timestamp'; className?:string}) {
   const t = useText();
   const label = format === 'timestamp' ? formatLocalTimestamp(value) : value && new Date(value).toLocaleString(t.locale, { hour12: false });
-  return <span className="whitespace-nowrap text-xs tabular-nums text-fg-muted">{label || '—'}</span>;
+  return <span className={cn('whitespace-nowrap text-xs tabular-nums text-fg-muted', className)}>{label || '—'}</span>;
 }
 export function SelfHostedOnly({children}: {children:React.ReactNode}) {
   const t = useText();

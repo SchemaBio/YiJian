@@ -16,6 +16,7 @@ import type { AnalysisTaskDetail } from '../types';
 
 import { ExpiryCell } from '@/components/shared/ResearchPolicy';
 import { computeLaunchReasonKey } from '@/lib/task-overall-progress';
+import { formatLocalTimestamp } from '@/lib/date-time';
 
 interface TaskHeaderProps {
   TaskCostDetail?: typeof import('@/components/billing').TaskCostDetail;
@@ -73,9 +74,11 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
   const statusInfo = taskStatusConfig[taskDisplayStatus(task)];
   const taskVMStatus = task.vmStatus?.toUpperCase();
   const launchReason = computeLaunchReasonKey(task.executionReasonCode, taskVMStatus);
+  const formatTime = (value?: string) => (value ? (formatLocalTimestamp(value) ?? value) : '');
+  const expiryTextSize = compact ? 'text-xs' : 'text-sm';
   const expiry = task.expiresAt && (
-    <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
-      {t('research.expiresAt')} <ExpiryCell value={task.expiresAt} />
+    <span className={`inline-flex items-center gap-1 ${expiryTextSize} text-fg-muted`}>
+      {t('research.expiresAt')} <ExpiryCell value={task.expiresAt} format="timestamp" className={expiryTextSize} />
     </span>
   );
   const executionPhaseLabel = task.executionPhase === 'terminal'
@@ -133,7 +136,7 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
 
             <div className="flex items-center gap-1">
               <Clock className="w-3.5 h-3.5" />
-              <span>{t("tasks.createdAtd28598")}{taskDisplayCreatedAt(task)}</span>
+              <span className="whitespace-nowrap tabular-nums">{t("tasks.createdAtd28598")}{formatTime(taskDisplayCreatedAt(task))}</span>
             </div>
 
             <div className="flex items-center gap-1">
@@ -144,7 +147,7 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
             {task.completedAt && (
               <div className="flex items-center gap-1">
                 <span className="font-medium text-fg-default">{t("tasks.completedAt20d088")}</span>
-                <span>{task.completedAt}</span>
+                <span className="whitespace-nowrap tabular-nums">{formatTime(task.completedAt)}</span>
               </div>
             )}
             {expiry}
@@ -157,10 +160,10 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
                 {t("tasks.executionStage58550e")}{executionPhaseLabel ?? task.executionPhase}
               </span>
               {task.attemptId && <HoverHint content={task.attemptId}><span className="font-mono text-fg-muted" > {t("interface.attempt323ccf")} {task.attemptId.slice(0, 8)}…</span></HoverHint>}
-              {task.phaseUpdatedAt && <span className="inline-flex items-center gap-1 text-fg-muted"><Clock3 className="h-3.5 w-3.5" />{new Date(task.phaseUpdatedAt).toLocaleString(t.locale, { hour12: false })}</span>}
-              {task.bootstrapLastHeartbeatAt && <span className="text-fg-muted">{t("tasks.lastHeartbeat3b4213")}{new Date(task.bootstrapLastHeartbeatAt).toLocaleString(t.locale, { hour12: false })}</span>}
-              {task.dispatchNextRetryAt && <span className="text-fg-muted">{t("tasks.nextRetry23d0ee")}{new Date(task.dispatchNextRetryAt).toLocaleString(t.locale, { hour12: false })}</span>}
-              {task.diagnosticHoldUntil && <span className="text-warning-fg">{t("tasks.logsRetainedUntil058b69")}{new Date(task.diagnosticHoldUntil).toLocaleString(t.locale, { hour12: false })}</span>}
+              {task.phaseUpdatedAt && <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-fg-muted"><Clock3 className="h-3.5 w-3.5" />{formatTime(task.phaseUpdatedAt)}</span>}
+              {task.bootstrapLastHeartbeatAt && <span className="whitespace-nowrap tabular-nums text-fg-muted">{t("tasks.lastHeartbeat3b4213")}{formatTime(task.bootstrapLastHeartbeatAt)}</span>}
+              {task.dispatchNextRetryAt && <span className="whitespace-nowrap tabular-nums text-fg-muted">{t("tasks.nextRetry23d0ee")}{formatTime(task.dispatchNextRetryAt)}</span>}
+              {task.diagnosticHoldUntil && <span className="whitespace-nowrap tabular-nums text-warning-fg">{t("tasks.logsRetainedUntil058b69")}{formatTime(task.diagnosticHoldUntil)}</span>}
               {launchReason ? <span className="text-danger-fg">{t(launchReason)}</span> : task.executionReasonCode && <span className="text-danger-fg">{translateUI(executionReasonLabels[task.executionReasonCode] ?? task.executionReasonCode, t)}</span>}
               {task.diagnosticSummary && <p className="mt-2 max-w-2xl text-xs text-danger-fg">{task.diagnosticSummary}</p>}
             </div>
