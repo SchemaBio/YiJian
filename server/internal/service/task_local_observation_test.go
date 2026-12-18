@@ -9,7 +9,52 @@ import (
 
 	"github.com/SchemaBio/YiJian/server/internal/config"
 	"github.com/SchemaBio/YiJian/server/internal/model"
+	"github.com/SchemaBio/YiJian/server/internal/workflow"
 )
+
+func TestLocalCachedCalls(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "task", "run")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	log := `2026-12-18 08:57:25.609 wdl.w:SingleWES.t:call-Fastp NOTICE done (cached)
+2026-12-18 08:57:25.610 wdl.w:SingleWES.t:call-FixBed INFO cached output :: name: "bed"
+2026-12-18 08:57:25.611 wdl.w:SingleWES.t:call-TargetBed NOTICE done (cached)
+2026-12-18 08:57:25.612 wdl.w:SingleWES.t:call-BwaAlign NOTICE done (cached)
+2026-12-18 08:57:25.613 wdl.w:SingleWES NOTICE done (cached)
+`
+	if err := os.WriteFile(filepath.Join(dir, "workflow.log"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &TaskService{cfg: &config.Config{Task: config.TaskConfig{OutputDir: root}}}
+	task := &model.Task{UUID: "task", Executor: model.ExecutorLocal}
+	report := &model.SepiidaWorkflow{ID: "run", OutputDir: dir}
+	steps := []model.SepiidaTask{
+		{WorkflowID: "run", JobName: "call-Fastp", Status: "pending"},
+		{WorkflowID: "run", JobName: "call-FixBed", Status: "pending"},
+		{WorkflowID: "run", JobName: "call-TargetBed", Status: "failed"},
+		{WorkflowID: "run", JobName: "call-BwaAlign", Status: "running"},
+		{WorkflowID: "old", JobName: "call-Fastp", Status: "pending"},
+		{WorkflowID: "run", JobName: "call-Fastp-1", Status: "pending"},
+	}
+	before := workflow.CalculateAnalysisProgress("germline_single", steps, false).Percent
+	s.reconcileLocalCachedCalls(task, report, steps)
+	for i, want := range []model.SepiidaStatus{"success", "pending", "failed", "running", "pending", "pending"} {
+		if steps[i].Status != want {
+			t.Errorf("step %d: got %s, want %s", i, steps[i].Status, want)
+		}
+	}
+	if workflow.CalculateAnalysisProgress("germline_single", steps, false).Percent <= before {
+		t.Error("cached call did not contribute to progress")
+	}
+	task.Executor = model.ExecutorCVM
+	steps[0].Status = "pending"
+	s.reconcileLocalCachedCalls(task, report, steps)
+	if steps[0].Status != "pending" {
+		t.Error("local log overrode cloud progress")
+	}
+}
 
 func TestLocalRetryRejectsPreviousWorkflowReports(t *testing.T) {
 	root := t.TempDir()

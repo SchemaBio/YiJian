@@ -100,18 +100,18 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
   </div>;
 
   return (
-    <div className="mb-6">
+    <div className="mb-3">
       {/* 返回链接 */}
       <button
         onClick={onBack}
-        className="text-sm text-fg-muted hover:text-fg-default mb-4 flex items-center gap-1 transition-colors"
+        className="text-sm text-fg-muted hover:text-fg-default mb-2 flex items-center gap-1 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         {t("tasks.backToTaskListcd3b22")}</button>
 
       {/* 任务标题和状态 */}
-      <div className="flex items-start justify-between">
-        <div>
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0">
           <div className="flex items-center gap-3 mb-2">
             <h1 className="text-xl font-semibold text-fg-default">{pipelineDisplayName(task.pipelineId ?? '', task.name || task.pipeline, t, task.template)}</h1>
             <Tag variant={statusInfo.variant} className={`yj-task-status-tag ${taskStatusClass(taskDisplayStatus(task))}`}>{translateUI(statusInfo.label, t)}</Tag>
@@ -119,9 +119,9 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
 
           {/* 任务信息 */}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-fg-muted">
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
               <span className="font-medium text-fg-default">{t("tasks.sample5be4cb")}</span>
-              <span className="font-mono text-xs">{task.sampleId.substring(0, 8)}</span>
+              <span className="select-all break-all font-mono text-xs">{task.sampleId}</span>
               <span className="text-fg-subtle">({task.internalId})</span>
             </div>
 
@@ -168,12 +168,12 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
         </div>
 
         {/* 任务ID */}
-        <div className="text-right">
-          <span className="text-xs text-fg-muted">{t("history.taskId6fd967")}</span>
-          <HoverHint content={translateUI(task.id, t)}><div className="font-mono text-xs text-fg-subtle" >
-            {task.id.substring(0, 8)}...
-          </div></HoverHint>
-          <div className="mt-3">
+        <div className="min-w-0 lg:shrink-0 lg:text-right">
+          <div className="flex flex-wrap items-center gap-1 text-xs text-fg-muted lg:justify-end">
+            <span>{t("history.taskId6fd967")}</span>
+            <span className="select-all break-all font-mono">{task.id}</span>
+          </div>
+          <div className="mt-2 empty:hidden">
             <TaskCostDetail taskId={task.id} status={task.status} />
           </div>
         </div>

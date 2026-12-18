@@ -328,7 +328,7 @@ func (s *TaskService) StartTask(ctx context.Context, id string, actor model.Over
 	task.Error = ""
 	now := time.Now()
 	if previousStatus == model.TaskStatusFailed || previousStatus == model.TaskStatusCancelled {
-		task.RetryStartedAt = &now
+		task.RecordRetry(now)
 	}
 	if task.Executor == model.ExecutorCVM {
 		// A cloud instance being provisioned is not the same as a workflow
@@ -519,7 +519,7 @@ func (s *TaskService) RetryTask(ctx context.Context, id string, actor model.Over
 	task.Progress = 0
 	task.Error = ""
 	now := time.Now()
-	task.RetryStartedAt = &now
+	task.RecordRetry(now)
 	if task.Executor == model.ExecutorCVM {
 		task.Status = model.TaskStatusQueued
 		task.ExecutionPhase = "bootstrapping"
@@ -768,6 +768,7 @@ func (s *TaskService) GetTaskProgress(ctx context.Context, id string) (*model.Ta
 	if s.sepiida != nil && task.UUID != "" {
 		sepiidaWorkflow, tasks, err := s.sepiida.GetWorkflowWithTasks(task.UUID, sepiidaWorkflowAgentID(task))
 		if err == nil && sepiidaWorkflow != nil && s.currentWorkflowReport(task, sepiidaWorkflow) {
+			s.reconcileLocalCachedCalls(task, sepiidaWorkflow, tasks)
 			resp.Sepiida = sepiidaWorkflow
 			resp.Tasks = tasks
 			s.syncTaskFromSepiida(task)

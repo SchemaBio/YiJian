@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tasksApi } from '@/lib/tasks';
 import type { TaskProgressResponse } from '@/types/task';
 import { TaskRuntimeTab } from './TaskRuntimeTab';
+import { TaskHeaderView } from './TaskHeaderView';
 
 vi.mock('@/lib/tasks', () => ({
   tasksApi: {
@@ -33,6 +34,31 @@ describe('TaskRuntimeTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getLogs.mockResolvedValue('');
+  });
+
+  it('shows full identifiers and exposes separate keyboard-scrollable steps and logs', async () => {
+    const task = {
+      id: '00c148c6-505f-4651-b6b6-60b9b819fc85',
+      sampleId: 'cbeb5bb5-1111-4222-8333-123456789abc',
+      name: 'SingleWES', internalId: 'HG002', pipeline: 'SingleWES', pipelineVersion: 'v1',
+      status: 'running' as const, createdAt: '2026-09-29T00:00:00Z', createdBy: '1',
+    };
+    getProgress.mockResolvedValue(progressResponse({
+      tasks: [{ id: '1', workflow_id: task.id, name: 'Align', job_name: 'call-Align', status: 'running' }],
+    }));
+    getLogs.mockResolvedValue('Workflow started');
+    render(<>
+      <TaskHeaderView task={task} onBack={vi.fn()} />
+      <TaskRuntimeTab taskId={task.id} initialStatus={task.status} />
+    </>);
+    expect(screen.getByText(task.id)).toBeVisible();
+    expect(screen.getByText(task.sampleId)).toBeVisible();
+    const steps = await screen.findByLabelText('工作流步骤');
+    const logs = screen.getByLabelText('执行日志');
+    expect(steps).toHaveTextContent('call-Align');
+    expect(logs).toHaveTextContent('Workflow started');
+    expect(steps.tabIndex).toBe(0);
+    expect(logs.tabIndex).toBe(0);
   });
 
   it('shows analysis, node and Agent liveness as independent states and refreshes them', async () => {

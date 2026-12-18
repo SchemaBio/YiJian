@@ -129,7 +129,7 @@ func (s *TaskService) enqueueCVM(ctx context.Context, id string, actor model.Ove
 		now := time.Now().UTC()
 		task.PhaseUpdatedAt = &now
 		if retrying {
-			task.RetryStartedAt = &now
+			task.RecordRetry(now)
 		}
 		if err := tx.Save(&task).Error; err != nil {
 			return err

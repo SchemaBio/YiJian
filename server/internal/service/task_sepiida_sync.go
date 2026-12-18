@@ -182,6 +182,7 @@ func (s *TaskService) syncTaskFromSepiida(task *model.Task) {
 	if !s.currentWorkflowReport(task, sepiidaWorkflow) {
 		return
 	}
+	s.reconcileLocalCachedCalls(task, sepiidaWorkflow, tasks)
 	s.clearSepiidaQueryDegraded(task)
 	s.recordSepiidaFirstReport(task, nil)
 	previousStatus := task.Status

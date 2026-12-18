@@ -349,6 +349,20 @@ type TaskAuditResponse struct {
 	Remark                   string             `json:"remark,omitempty"`
 }
 
+// RecordRetry starts a new attempt without carrying over the previous finish time.
+func (t *Task) RecordRetry(now time.Time) {
+	t.RetryStartedAt = &now
+	t.FinishedAt = nil
+}
+
+func (t *Task) completionTime() string {
+	// Older retries can still have the previous attempt's finish time.
+	if t.FinishedAt == nil || t.Status == TaskStatusQueued || t.Status == TaskStatusRunning || t.Status == TaskStatusWaitingData {
+		return ""
+	}
+	return t.FinishedAt.Format(time.RFC3339)
+}
+
 // ToAuditResponse converts a Task to the enriched audit response shape.
 // It reads the result-import fields directly off the struct (the `json:"-" form:"-"`
 // tags on those fields only affect default marshalling, not field access).
@@ -490,9 +504,7 @@ func (t *Task) ToResponse() TaskResponse {
 	if t.CVMDispatchRetryDeadlineAt != nil {
 		resp.DispatchRetryDeadlineAt = t.CVMDispatchRetryDeadlineAt.Format(time.RFC3339)
 	}
-	if t.FinishedAt != nil {
-		resp.CompletedAt = t.FinishedAt.Format(time.RFC3339)
-	}
+	resp.CompletedAt = t.completionTime()
 	return resp
 }
 
@@ -539,9 +551,7 @@ func (t *Task) ToDetailResponse() TaskDetailResponse {
 	if t.CVMDispatchRetryDeadlineAt != nil {
 		resp.DispatchRetryDeadlineAt = t.CVMDispatchRetryDeadlineAt.Format(time.RFC3339)
 	}
-	if t.FinishedAt != nil {
-		resp.CompletedAt = t.FinishedAt.Format(time.RFC3339)
-	}
+	resp.CompletedAt = t.completionTime()
 	return resp
 }
 

@@ -280,7 +280,7 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
     && (progress.result_import_status === 'failed' || progress.result_import_status === 'running');
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-3">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h3 className="yj-section-title">{t("tasks.runtimeStatus2a4080")}</h3>
@@ -335,7 +335,7 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
       {executionPhase && (
         <div className="flex items-start gap-2 rounded-md border border-border-default bg-canvas-inset/40 px-3 py-2 text-sm">
           <Server className="mt-0.5 h-4 w-4 shrink-0 text-fg-muted" />
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-fg-muted">{t("tasks.executionStageb836fa")}</span>
               <Tag variant={executionPhase === 'terminating' || executionPhase === 'diagnostic_hold' ? 'warning' : executionPhase === 'terminal' ? 'neutral' : executionPhase === 'running' || executionPhase === 'archiving' ? 'info' : 'warning'}>
@@ -343,7 +343,7 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
               </Tag>
               {progress?.attempt_id && <HoverHint content={translateUI(progress.attempt_id, t)}><span className="font-mono text-xs text-fg-muted" > {t("interface.attempt323ccf")} {progress.attempt_id.slice(0, 8)}…</span></HoverHint>}
             </div>
-            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
               {progress?.phase_updated_at && <span>{t("tasks.updatedAt4668a1")}{formatTime(progress.phase_updated_at, t)}</span>}
 	            {progress?.bootstrap_last_heartbeat_at && <span>{t("tasks.lastHeartbeat3b4213")}{formatTime(progress.bootstrap_last_heartbeat_at, t)}</span>}
 	            {progress?.diagnostic_hold_until && <span className="text-warning-fg">{t("tasks.logsRetainedUntil4692f6")}{formatTime(progress.diagnostic_hold_until, t)}</span>}
@@ -362,7 +362,7 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
           <RuntimeMetric icon={<FileText className="h-4 w-4" />} label={t("tasks.resultImport88c130")} value={taskStatusText(progress?.result_import_status, t)} />
           <RuntimeMetric icon={<RefreshCw className="h-4 w-4" />} label={t("tasks.importAttemptsdcc827")} value={String(progress?.result_import_attempts ?? 0)} />
         </div>
-        <div className="border-t border-[var(--yj-border-subtle)] p-4">
+        <div className="border-t border-[var(--yj-border-subtle)] px-3 py-2">
           {progress && <TaskOverallProgress task={progress} />}
           <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-fg-muted">
             <span>{t("tasks.workflowe83800")}{progress?.template || progress?.name || '-'}</span>
@@ -433,53 +433,55 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
         </section>
       ) : null}
 
-      {taskSteps.length > 0 && (
-        <section className="yj-panel overflow-hidden">
-          <div className="yj-panel-header"><h3 className="yj-section-title">{t("tasks.workflowSteps553bb5")}</h3></div>
-          <div className="divide-y divide-[var(--yj-border-subtle)]">
-            {taskSteps.map((step) => (
-              <div key={step.id || step.name} className="grid grid-cols-[minmax(0,1fr)_110px_180px] items-center gap-3 px-4 py-3 text-sm">
-                <div className="min-w-0">
-                  <div className="truncate font-medium text-fg-default">{step.name || step.job_name}</div>
-                  <div className="truncate text-xs text-fg-muted">{step.job_name || '-'}</div>
+      <div className={`grid min-w-0 grid-cols-1 gap-3 ${taskSteps.length ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' : ''}`}>
+        {taskSteps.length > 0 && (
+          <section className="yj-panel flex min-w-0 flex-col overflow-hidden lg:h-[clamp(22rem,50vh,40rem)]">
+            <div className="yj-panel-header shrink-0 gap-2"><h3 className="yj-section-title">{t("tasks.workflowSteps553bb5")}</h3></div>
+            <div aria-label={t("tasks.workflowSteps553bb5")} tabIndex={0} className="max-h-[50vh] overflow-y-auto divide-y lg:max-h-none divide-[var(--yj-border-subtle)]">
+              {taskSteps.map((step) => (
+                <div key={step.id || step.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-fg-default">{step.name || step.job_name}</div>
+                    <div className="truncate text-xs text-fg-muted">{step.job_name || '-'}</div>
+                  </div>
+                  <Tag variant={statusVariant(step.status)}>{taskStatusText(step.status, t)}</Tag>
+                  <div className="col-span-2 tabular-nums text-xs text-fg-muted">{formatTime(step.start_time, t)}{step.end_time ? ` - ${formatTime(step.end_time, t)}` : ''}</div>
                 </div>
-                <Tag variant={statusVariant(step.status)}>{taskStatusText(step.status, t)}</Tag>
-                <div className="text-right text-xs text-fg-muted">{formatTime(step.start_time, t)}{step.end_time ? ` - ${formatTime(step.end_time, t)}` : ''}</div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="yj-panel overflow-hidden">
-        <div className="yj-panel-header">
-          <div>
-            <h3 className="yj-section-title">{t("tasks.executionLogs5518c2")}</h3>
-            <p className="mt-1 text-xs text-fg-muted">{t("tasks.latestWorkflowOutputdf8dee")}</p>
-          </div>
-          {logs && (
-            <Button action={copied ? 'copied' : 'copy'} variant="secondary" size="small"  onClick={() => void handleCopy()}>
-              {copied ? t("billing.copiede381a5") : t("tasks.copy4edd1d")}
-            </Button>
-          )}
-        </div>
-        {loading && !progress ? (
-          <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-fg-muted" /></div>
-        ) : logs ? (
-          <pre className="max-h-[520px] overflow-auto bg-[#111714] p-4 text-xs leading-5 text-[#dce8df]">{logs}</pre>
-        ) : (
-          <div className="flex min-h-48 items-center justify-center px-6 text-center text-sm text-fg-muted">{t("tasks.noExecutionLogsForThisTask8cb8bd")}</div>
+              ))}
+            </div>
+          </section>
         )}
-      </section>
+
+        <section className="yj-panel flex min-w-0 flex-col overflow-hidden lg:h-[clamp(22rem,50vh,40rem)]">
+          <div className="yj-panel-header shrink-0 gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h3 className="yj-section-title">{t("tasks.executionLogs5518c2")}</h3>
+              <p className="text-xs text-fg-muted">{t("tasks.latestWorkflowOutputdf8dee")}</p>
+            </div>
+            {logs && (
+              <Button action={copied ? 'copied' : 'copy'} variant="secondary" size="small"  onClick={() => void handleCopy()}>
+                {copied ? t("billing.copiede381a5") : t("tasks.copy4edd1d")}
+              </Button>
+            )}
+          </div>
+          {loading && !progress ? (
+            <div className="flex min-h-48 flex-1 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-fg-muted" /></div>
+          ) : logs ? (
+            <pre aria-label={t("tasks.executionLogs5518c2")} tabIndex={0} className="max-h-[50vh] lg:max-h-none lg:flex-1 overflow-auto bg-[#111714] p-4 text-xs leading-5 text-[#dce8df]">{logs}</pre>
+          ) : (
+            <div className="flex min-h-48 flex-1 items-center justify-center px-6 text-center text-sm text-fg-muted">{t("tasks.noExecutionLogsForThisTask8cb8bd")}</div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
 
 function RuntimeMetric({ icon, label, value }: { icon: React.ReactNode; label: string; value: React.ReactNode }) {
   return (
-    <div className="p-4">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
       <div className="flex items-center gap-2 text-xs text-fg-muted">{icon}{label}</div>
-      <div className="mt-2 text-sm font-semibold text-fg-default">{value}</div>
+      <div className="text-sm font-semibold text-fg-default">{value}</div>
     </div>
   );
 }
