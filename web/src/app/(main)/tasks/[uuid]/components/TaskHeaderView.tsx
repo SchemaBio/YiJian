@@ -29,7 +29,7 @@ interface TaskHeaderProps {
 
 const executionPhaseLabels: Record<string, string> = {
   waiting_quota: '等待组织名额',
-  waiting_capacity: '等待竞价节点',
+  waiting_capacity: '等待实例',
   dispatching: '申请确认中',
   bootstrapping: '初始化中',
 	  diagnostic_hold: '诊断日志保留中',
@@ -157,9 +157,9 @@ export function TaskHeaderView({ task, onBack, compact = false, completionContro
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-border-default bg-canvas-inset/40 px-3 py-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-medium text-fg-default">
                 <Server className="h-3.5 w-3.5 text-fg-muted" />
-                {t("tasks.executionStage58550e")}{executionPhaseLabel ?? task.executionPhase}
+                {t("tasks.executionStage58550e")}{translateUI(executionPhaseLabel ?? task.executionPhase, t)}
               </span>
-              {task.attemptId && <HoverHint content={task.attemptId}><span className="font-mono text-fg-muted" > {t("interface.attempt323ccf")} {task.attemptId.slice(0, 8)}…</span></HoverHint>}
+              {task.attemptId && <span className="select-all break-all font-mono text-fg-muted">{t("interface.attempt323ccf")} {task.attemptId}</span>}
               {task.phaseUpdatedAt && <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-fg-muted"><Clock3 className="h-3.5 w-3.5" />{formatTime(task.phaseUpdatedAt)}</span>}
               {task.bootstrapLastHeartbeatAt && <span className="whitespace-nowrap tabular-nums text-fg-muted">{t("tasks.lastHeartbeat3b4213")}{formatTime(task.bootstrapLastHeartbeatAt)}</span>}
               {task.dispatchNextRetryAt && <span className="whitespace-nowrap tabular-nums text-fg-muted">{t("tasks.nextRetry23d0ee")}{formatTime(task.dispatchNextRetryAt)}</span>}

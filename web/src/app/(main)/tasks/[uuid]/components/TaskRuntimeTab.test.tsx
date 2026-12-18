@@ -266,4 +266,78 @@ describe('TaskRuntimeTab', () => {
     expect(expiryValue).not.toHaveClass('text-xs');
     expect(await screen.findByText(formatLocalTimestamp(stepStart)!)).toBeInTheDocument();
   });
+
+  it('shows the full attempt UUID, amber waiting-instance banner, and updated instance wording', async () => {
+    const attemptId = '9f1c2e3a-4b5d-6789-abcd-ef0123456789';
+    const task = {
+      id: '00c148c6-505f-4651-b6b6-60b9b819fc85',
+      sampleId: 'cbeb5bb5-1111-4222-8333-123456789abc',
+      name: 'SingleWES', internalId: 'HG002', pipeline: 'SingleWES', pipelineVersion: 'v1',
+      status: 'queued' as const, executionPhase: 'waiting_capacity', attemptId,
+      createdAt: '2026-12-18T14:43:16+08:00', createdBy: '1',
+    };
+    getProgress.mockResolvedValue(progressResponse({
+      status: 'queued',
+      progress: 0,
+      vm_status: 'WAITING_CAPACITY',
+      execution_phase: 'waiting_capacity',
+      attempt_id: attemptId,
+    }));
+
+    render(<>
+      <TaskHeaderView task={task} onBack={vi.fn()} />
+      <TaskRuntimeTab taskId={task.id} initialStatus={task.status} />
+    </>);
+
+    await screen.findByText('系统会自动重试，不会重复扣除本次任务积分。');
+    expect(screen.getAllByText(new RegExp(attemptId)).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/9f1c2e3a…/)).not.toBeInTheDocument();
+
+    const banner = screen.getByText('系统会自动重试，不会重复扣除本次任务积分。').closest('div.rounded-md');
+    expect(banner).toHaveClass('bg-amber-50', 'text-amber-800', 'border-amber-200');
+    expect(banner).not.toHaveClass('bg-warning-subtle');
+
+    expect(screen.getByText('实例')).toBeInTheDocument();
+    expect(screen.queryByText(/竞价/)).not.toBeInTheDocument();
+    expect(screen.getAllByText('等待实例资源').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/等待实例/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('auto-scrolls execution logs to bottom unless the user scrolls up, and resumes at bottom', async () => {
+    getProgress.mockResolvedValue(progressResponse({ status: 'running' }));
+    getLogs
+      .mockResolvedValueOnce('line-1')
+      .mockResolvedValueOnce('line-1\nline-2')
+      .mockResolvedValueOnce('line-1\nline-2\nline-3')
+      .mockResolvedValueOnce('line-1\nline-2\nline-3\nline-4');
+
+    render(<TaskRuntimeTab taskId="task-1" initialStatus="running" />);
+    const pre = await screen.findByLabelText('执行日志');
+
+    let scrollHeight = 400;
+    Object.defineProperty(pre, 'clientHeight', { configurable: true, value: 100 });
+    Object.defineProperty(pre, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+
+    // Trigger refresh #1 while pinned at bottom -> jumps to new scrollHeight.
+    scrollHeight = 500;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(pre).toHaveTextContent('line-2'));
+    expect(pre.scrollTop).toBe(500);
+
+    // User scrolls up away from bottom -> next refresh must preserve scrollTop.
+    pre.scrollTop = 120;
+    fireEvent.scroll(pre);
+    scrollHeight = 700;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(pre).toHaveTextContent('line-3'));
+    expect(pre.scrollTop).toBe(120);
+
+    // User scrolls back to bottom -> next refresh resumes auto-scrolling.
+    pre.scrollTop = 598; // 700 - 598 - 100 = 2 <= 8
+    fireEvent.scroll(pre);
+    scrollHeight = 900;
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(pre).toHaveTextContent('line-4'));
+    expect(pre.scrollTop).toBe(900);
+  });
 });

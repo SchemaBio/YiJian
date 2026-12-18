@@ -46,7 +46,7 @@ const statusConfig: Record<AnalysisStatus, { label: string; variant: 'neutral' |
 
 const executionPhaseConfig: Record<string, { label: string; variant: 'neutral' | 'success' | 'warning' | 'danger' | 'info' }> = {
   waiting_quota: { label: '等待组织名额', variant: 'warning' },
-  waiting_capacity: { label: '等待竞价节点', variant: 'warning' },
+  waiting_capacity: { label: '等待实例', variant: 'warning' },
   dispatching: { label: '申请确认中', variant: 'info' },
   bootstrapping: { label: '初始化中', variant: 'info' },
 	diagnostic_hold: { label: '诊断日志保留中', variant: 'warning' },
@@ -258,7 +258,7 @@ export function AnalysisDetailPanel({ taskId }: AnalysisDetailPanelProps) {
                 <Server className="h-3.5 w-3.5 text-fg-muted" />
                 {t("tasks.executionStageb836fa")}<Tag variant={executionInfo.variant} className="text-xs">{translateUI(executionInfo.label, t)}</Tag>
               </span>
-              {task.attemptId && <HoverHint content={task.attemptId}><span className="font-mono text-fg-muted" > {t("interface.attempt323ccf")} {task.attemptId.slice(0, 8)}…</span></HoverHint>}
+              {task.attemptId && <span className="select-all break-all font-mono text-fg-muted">{t("interface.attempt323ccf")} {task.attemptId}</span>}
               {task.phaseUpdatedAt && (
                 <span className="inline-flex items-center gap-1 text-fg-muted">
                   <Clock3 className="h-3.5 w-3.5" />{t("tasks.updatedAt052ec7")}{formatExecutionTime(task.phaseUpdatedAt, t)}

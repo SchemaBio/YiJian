@@ -7,8 +7,6 @@ import { chineseText, translateUI, type TextTranslator } from '@/i18n/text';
 
 import { ActionButton as Button } from '@/components/shared/ActionButton';
 
-import { HoverHint } from '@/components/shared/HoverHint';
-
 
 import * as React from 'react';
 import { Tag } from '@/components/shared/Tag';
@@ -74,7 +72,7 @@ function livenessVariant(state?: string): 'success' | 'warning' | 'danger' | 'ne
 
 const executionPhaseLabels: Record<string, string> = {
   waiting_quota: '等待组织名额',
-  waiting_capacity: '等待竞价节点',
+  waiting_capacity: '等待实例',
   dispatching: '申请确认中',
   bootstrapping: '初始化中',
 	  diagnostic_hold: '诊断日志保留中',
@@ -188,6 +186,8 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
   const [importRetryError, setImportRetryError] = React.useState('');
   const requestIdRef = React.useRef(0);
   const inFlightCountRef = React.useRef(0);
+  const logsContainerRef = React.useRef<HTMLPreElement | null>(null);
+  const shouldAutoScrollLogsRef = React.useRef(true);
 
   const loadRuntime = React.useCallback(async (background = false) => {
     const requestId = ++requestIdRef.current;
@@ -250,6 +250,22 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
     }, 5000);
     return () => window.clearInterval(timer);
   }, [initialStatus, loadRuntime, progress?.execution_phase, progress?.result_import_status, progress?.status]);
+
+  React.useEffect(() => {
+    shouldAutoScrollLogsRef.current = true;
+  }, [taskId]);
+
+  React.useEffect(() => {
+    const el = logsContainerRef.current;
+    if (!el || !shouldAutoScrollLogsRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [logs]);
+
+  const handleLogsScroll = React.useCallback((event: React.UIEvent<HTMLPreElement>) => {
+    const el = event.currentTarget;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    shouldAutoScrollLogsRef.current = distanceFromBottom <= 8;
+  }, []);
 
   const handleCopy = async () => {
     if (!logs) return;
@@ -320,7 +336,7 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
       )}
 
       {(vmStatus === 'WAITING_CAPACITY' || vmStatus === 'DISPATCHING') && (
-        <div className="flex items-start gap-2 rounded-md border border-warning-muted bg-warning-subtle px-3 py-2 text-sm text-warning-fg">
+        <div className={cn('flex items-start gap-2 rounded-md border px-3 py-2 text-sm', badgeColors.amber, 'dark:border-amber-800')}>
           <Clock3 className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <p className="font-medium">{vmStatusLabel(vmStatus, t)}</p>
@@ -356,9 +372,9 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-fg-muted">{t("tasks.executionStageb836fa")}</span>
               <Tag variant={executionPhase === 'terminating' || executionPhase === 'diagnostic_hold' ? 'warning' : executionPhase === 'terminal' ? 'neutral' : executionPhase === 'running' || executionPhase === 'archiving' ? 'info' : 'warning'}>
-                {executionPhaseLabel ?? executionPhase}
+                {translateUI(executionPhaseLabel ?? executionPhase, t)}
               </Tag>
-              {progress?.attempt_id && <HoverHint content={translateUI(progress.attempt_id, t)}><span className="font-mono text-xs text-fg-muted" > {t("interface.attempt323ccf")} {progress.attempt_id.slice(0, 8)}…</span></HoverHint>}
+              {progress?.attempt_id && <span className="select-all break-all font-mono text-xs text-fg-muted">{t("interface.attempt323ccf")} {progress.attempt_id}</span>}
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
               {progress?.phase_updated_at && <span>{t("tasks.updatedAt4668a1")}{formatTime(progress.phase_updated_at, t)}</span>}
@@ -484,7 +500,13 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
           {loading && !progress ? (
             <div className="flex min-h-48 flex-1 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-fg-muted" /></div>
           ) : logs ? (
-            <pre aria-label={t("tasks.executionLogs5518c2")} tabIndex={0} className="max-h-[50vh] lg:max-h-none lg:flex-1 overflow-auto bg-[#111714] p-4 text-xs leading-5 text-[#dce8df]">{logs}</pre>
+            <pre
+              ref={logsContainerRef}
+              onScroll={handleLogsScroll}
+              aria-label={t("tasks.executionLogs5518c2")}
+              tabIndex={0}
+              className="max-h-[50vh] lg:max-h-none lg:flex-1 overflow-auto bg-[#111714] p-4 text-xs leading-5 text-[#dce8df]"
+            >{logs}</pre>
           ) : (
             <div className="flex min-h-48 flex-1 items-center justify-center px-6 text-center text-sm text-fg-muted">{t("tasks.noExecutionLogsForThisTask8cb8bd")}</div>
           )}
