@@ -2,7 +2,13 @@
 
 [English](./README.md) | **中文**
 
-开源的胚系生物信息分析与变异注释 Web 前端。覆盖从 FASTQ 到分析结果的路径：质控、变异注释和结果浏览。对接自部署的 [Octopus](https://github.com/SchemaBio/Octopus) API。
+开源的胚系（遗传病）生物信息分析与变异解读全栈产品。本仓库统一承载 Next.js 前端（`web/`）、融合了遗传核心业务的 Go 单二进制后端（`server/`，编译期基于通用内核框架 [Octopus](https://github.com/SchemaBio/Octopus) 装配 `yijian-server`）以及社区自部署配置（`deploy/`）。
+
+## 仓库目录结构
+
+- `web/` — Next.js 16 遗传病前端应用（DuckDB-WASM、IGV、变异审核与报告界面）
+- `server/` — Go 遗传病特化后端（`cmd/yijian-server`），通过 `Octopus/pkg/app` + `internal/germline` 插件构建单二进制（涵盖家系模型、7 类遗传变异，以及基于 Octopus AI Runtime 内置的 ACMG/CNV/实验性 SVC v4 与 HPO 评估，并完整保留存量 `octopus` 数据库原地无损升级钩子）
+- `deploy/` — 开源自部署 Docker Compose 配置（保持 `postgres18-data` 卷与 `octopus` 库名兼容，支持原地平滑升级）
 
 采用 [Apache License 2.0](./LICENSE)。
 
@@ -34,19 +40,26 @@ CNV 基线校正任务（`baseline_fix`）产出的是基线资源，不是解�
 
 ## 环境要求
 
-- Node.js 22
-- pnpm 9.15.9（见 `package.json` 的 `packageManager`）
-- 可访问的 Octopus API（默认 `http://localhost:8080/api`）
+- Node.js 22 与 pnpm 9.15.9（`web/`）
+- Go 1.25+（`server/`）
+- PostgreSQL 18（本地或通过 `deploy/docker-compose.yml` 启动）
 
 ## 本地开发
 
 ```sh
+# 1. 启动遗传病 Go 后端（server/）
+cd server
+go test ./...
+go run ./cmd/yijian-server
+
+# 2. 启动 Next.js 前端（web/）
+cd web
 cp .env.example .env.local
 pnpm install
 pnpm dev
 ```
 
-默认开发配置直连 `http://localhost:8080/api`。
+完整自部署说明见 [`deploy/README.md`](./deploy/README.md)。
 
 ## 配置
 
@@ -64,7 +77,7 @@ NEXT_PUBLIC_BACKEND=octopus
 
 旧部署可能仍设置 `YIJIAN_BACKEND_FLAVOR`。新配置应使用 `YIJIAN_BACKEND`。
 
-任务详情路由会在服务端核验任务。Docker 默认访问 `http://octopus:8080/api`。自定义网络或端口时，设置仅服务端使用的 `YIJIAN_SERVER_API_URL`，不要填写浏览器里的 localhost 地址。
+任务详情路由会在服务端核验任务。一体化 `all` 模式下容器默认经回环访问 `http://127.0.0.1:3000/api`；拆分部署或自定义网络/端口时，设置仅服务端使用的 `YIJIAN_SERVER_API_URL`，不要填写浏览器里的 localhost 地址。
 
 其他运行时配置，默认值来自 `.env.example` 和 `docker-entrypoint.sh`：
 
@@ -81,15 +94,18 @@ NEXT_PUBLIC_BACKEND=octopus
 
 ## Docker
 
+YiJian 构建为**单镜像、单端口**统一交付物（`schemabio/yijian`），内置基于 Octopus 框架的 Go `yijian-server` 后端、Next.js 前端与 MiniWDL。默认 `all` 模式下由 Go 独占对外 `:3000` 端口（`/api/*` 与 `/health` 直出，其余页面透传容器内回环 `127.0.0.1:3001` 的 Next.js），无需额外暴露后端 `8080` 端口：
+
 ```sh
-docker build -t yijian .
+docker build -t schemabio/yijian:latest .
 docker run -p 3000:3000 \
-  -e YIJIAN_API_URL=/api \
-  -e YIJIAN_BACKEND=octopus \
-  yijian
+  -e YIJIAN_RUN_MODE=all \
+  -e DB_DSN="..." \
+  -e JWT_SECRET="..." \
+  schemabio/yijian:latest
 ```
 
-入口脚本会根据环境变量生成 `public/runtime-config.js`，因此 API 地址、后端、上传来源、密码重置和默认语言都可以不重新构建镜像而修改。镜像监听 3000 端口，以非 root 用户运行。
+支持通过 `YIJIAN_RUN_MODE` 切换 `all`（默认，单端口一体化自部署）、`web` 或 `server`（用于 SaaS 模式下配合 Cuttlefish 网关拆跑）。入口脚本会根据环境变量生成 `web/public/runtime-config.js`，因此 API 地址、后端、上传来源、密码重置和默认语言都可以不重新构建镜像而修改。镜像默认以非 root 用户（UID 1000）运行。
 
 ## 界面语言
 
@@ -124,8 +140,8 @@ node scripts/check-i18n.cjs
 
 平台管理员可在「平台管理」中逐项分配九项业务权限，管理员始终拥有全部权限。新建、自行注册及已有普通账户默认只读。所有用户均可浏览、查询和下载本实例共享的业务数据；获得对应权限后，可以管理其他本地用户创建的资源。个人偏好和账户凭据仍然独立。
 
-上线时先更新 Octopus 数据库及后端，再更新 YiJian。授权变更对后续接口请求立即生效，无需重新登录；窗口重新获得焦点或遇到权限拒绝时，界面会刷新授权。撤权不会停止已经运行的任务。
+统一 `yijian` 容器启动时会自动执行数据库迁移。授权变更对后续接口请求立即生效，无需重新登录；窗口重新获得焦点或遇到权限拒绝时，界面会刷新授权。撤权不会停止已经运行的任务。
 
 ## VCF2Anno
 
-支持以 VCF 为输入的 SNP/InDel 注释，hg19 和 hg38 共用工作流。输入、部署、配置及验证见 [VCF2Anno 接入说明](docs/VCF2ANNO.md)。完整部署见 [Octopus 自部署指南](https://github.com/SchemaBio/Octopus/blob/main/deploy/README.md)。
+支持以 VCF 为输入的 SNP/InDel 注释，hg19 和 hg38 共用工作流。输入、部署、配置及验证见 [VCF2Anno 接入说明](docs/VCF2ANNO.md)。完整部署见 [自部署指南](./deploy/README.md)。

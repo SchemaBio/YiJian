@@ -2,7 +2,13 @@
 
 **English** | [中文](./README.zh-CN.md)
 
-Open-source web frontend for germline bioinformatics analysis and variant annotation. It covers the path from FASTQ to analysis results: quality control, variant annotation, and result browsing. It connects to a self-hosted [Octopus](https://github.com/SchemaBio/Octopus) API.
+Open-source full-stack germline bioinformatics analysis and variant interpretation platform. It unifies the Next.js web application (`web/`), the germline-specialized Go backend (`server/`, compiling `yijian-server` on top of the shared [Octopus](https://github.com/SchemaBio/Octopus) Go core framework), and self-hosted deployment assets (`deploy/`).
+
+## Repository Layout
+
+- `web/` — Next.js 16 germline web application (DuckDB-WASM, IGV, variant review & reporting UI)
+- `server/` — Go germline backend (`cmd/yijian-server`), built as a single binary via `Octopus/pkg/app` + `internal/germline` plugin (pedigree, 7 germline variant classes, ACMG/CNV/experimental SVC v4 & HPO embedded on Octopus AI Runtime, and 100% in-place PostgreSQL `octopus` DB upgrade compatibility)
+- `deploy/` — Self-hosted Docker Compose topology (`postgres18-data` volume & `octopus` database preserved for zero-ETL upgrades)
 
 Licensed under the [Apache License 2.0](./LICENSE).
 
@@ -32,19 +38,26 @@ CNV baseline-correction tasks (`baseline_fix`) produce baseline resources, not i
 
 ## Requirements
 
-- Node.js 22
-- pnpm 9.15.9 (`packageManager` in `package.json`)
-- A reachable Octopus API (default `http://localhost:8080/api`)
+- Node.js 22 & pnpm 9.15.9 (for `web/`)
+- Go 1.25+ (for `server/`)
+- PostgreSQL 18 (self-hosted or via `deploy/docker-compose.yml`)
 
 ## Local development
 
 ```sh
+# 1. Start the germline Go backend (server/)
+cd server
+go test ./...
+go run ./cmd/yijian-server
+
+# 2. Start the Next.js frontend (web/)
+cd web
 cp .env.example .env.local
 pnpm install
 pnpm dev
 ```
 
-The default development configuration connects directly to `http://localhost:8080/api`. For a complete deployment, see the [Octopus self-hosted guide](https://github.com/SchemaBio/Octopus/blob/main/deploy/README.md).
+For a complete self-hosted deployment, see [`deploy/README.md`](./deploy/README.md).
 
 ## Configuration
 
@@ -62,7 +75,7 @@ NEXT_PUBLIC_BACKEND=octopus
 
 Older deployments may still set `YIJIAN_BACKEND_FLAVOR`. New configuration should use `YIJIAN_BACKEND`.
 
-Task-detail routes verify the task on the server. Docker defaults to `http://octopus:8080/api`. For a custom network or port, set the server-only `YIJIAN_SERVER_API_URL`. Do not put a browser-side localhost address there.
+Task-detail routes verify the task on the server. In unified `all` mode, the container defaults to `http://127.0.0.1:3000/api` over container loopback. For split deployments or a custom network/port, set the server-only `YIJIAN_SERVER_API_URL`. Do not put a browser-side localhost address there.
 
 Other runtime settings, with defaults from `.env.example` and `docker-entrypoint.sh`:
 
@@ -79,15 +92,18 @@ Other runtime settings, with defaults from `.env.example` and `docker-entrypoint
 
 ## Docker
 
+YiJian builds into a **single unified, single-port Docker image** (`schemabio/yijian`) bundling the Go `yijian-server` backend (on Octopus), the Next.js web UI, and MiniWDL. In default `all` mode, Go serves `:3000` (`/api/*` and `/health` directly) and reverse-proxies UI routes to internal loopback Next.js (`127.0.0.1:3001`), so no separate backend port needs to be exposed:
+
 ```sh
-docker build -t yijian .
+docker build -t schemabio/yijian:latest .
 docker run -p 3000:3000 \
-  -e YIJIAN_API_URL=/api \
-  -e YIJIAN_BACKEND=octopus \
-  yijian
+  -e YIJIAN_RUN_MODE=all \
+  -e DB_DSN="..." \
+  -e JWT_SECRET="..." \
+  schemabio/yijian:latest
 ```
 
-The entrypoint writes `public/runtime-config.js` from the environment, so API URL, backend, upload origins, password reset, and default locale can change without rebuilding the image. The image listens on port 3000 and runs as a non-root user.
+Set `YIJIAN_RUN_MODE=all` (default, single-port unified mode), `web`, or `server` (for split deployments behind the Cuttlefish SaaS gateway). The entrypoint writes `web/public/runtime-config.js` from the environment, so API URL, backend, upload origins, password reset, and default locale can change without rebuilding the image. The image runs as a non-root user (UID 1000).
 
 ## Interface language
 
@@ -116,7 +132,7 @@ Reverse proxy, TLS, and public access control are the deployer’s responsibilit
 
 The platform administrator can assign nine independent business permissions in Platform Management. Administrators always have every permission. All ordinary accounts, including existing accounts and self-registered users, start read-only. Users can browse, query and download local business data shared across the instance; granted permissions allow managing resources created by other local users. Personal preferences and credentials remain private.
 
-Deploy the Octopus database/backend update before YiJian. Permission changes take effect on subsequent API requests without signing in again; the interface refreshes permissions on window focus and permission errors. Running tasks continue after revocation.
+Database migrations run automatically on startup of the unified `yijian` container. Permission changes take effect on subsequent API requests without signing in again; the interface refreshes permissions on window focus and permission errors. Running tasks continue after revocation.
 
 ## VCF2Anno
 
