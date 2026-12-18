@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { tasksApi } from '@/lib/tasks';
 import type { TaskProgressResponse } from '@/types/task';
@@ -169,5 +169,71 @@ describe('TaskRuntimeTab', () => {
     render(<TaskRuntimeTab taskId="task-1" initialStatus="completed" />);
 
     expect(await screen.findByRole('button', { name: '恢复导入' })).toBeInTheDocument();
+  });
+
+  it('uses the amber banner style and keeps the unavailable-logs banner mounted across refreshes until logs succeed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      let resolveSecondProgress!: (value: TaskProgressResponse) => void;
+      let rejectSecondLogs!: (reason?: unknown) => void;
+      const queuedProgress = progressResponse({
+        status: 'queued',
+        progress: 0,
+        execution_phase: 'bootstrapping',
+      });
+
+      getProgress
+        .mockResolvedValueOnce(queuedProgress)
+        .mockImplementationOnce(() => new Promise<TaskProgressResponse>((resolve) => { resolveSecondProgress = resolve; }))
+        .mockResolvedValueOnce(queuedProgress);
+      getLogs
+        .mockRejectedValueOnce(new Error('no log file available'))
+        .mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { rejectSecondLogs = reject; }))
+        .mockResolvedValueOnce('bootstrap started');
+
+      render(<TaskRuntimeTab taskId="task-1" initialStatus="queued" />);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const banner = screen.getByText('任务日志暂时不可用');
+      expect(banner).toHaveClass('bg-amber-50', 'text-amber-800', 'border-amber-200', 'dark:bg-amber-950', 'dark:text-amber-200');
+      expect(banner).not.toHaveClass('bg-warning-subtle');
+
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+
+      // Still mounted and the exact same element while the background poll is in flight.
+      expect(getLogs).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('任务日志暂时不可用')).toBe(banner);
+
+      // Overlapping timer tick while the previous poll is still in flight is skipped.
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+      expect(getLogs).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        resolveSecondProgress(queuedProgress);
+        rejectSecondLogs(new Error('no log file available'));
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText('任务日志暂时不可用')).toBe(banner);
+
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+
+      expect(screen.queryByText('任务日志暂时不可用')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('执行日志')).toHaveTextContent('bootstrap started');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

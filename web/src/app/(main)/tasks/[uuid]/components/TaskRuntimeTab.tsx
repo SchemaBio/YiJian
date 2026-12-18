@@ -12,6 +12,8 @@ import { HoverHint } from '@/components/shared/HoverHint';
 
 import * as React from 'react';
 import { Tag } from '@/components/shared/Tag';
+import { badgeColors } from '@/components/shared/badge-styles';
+import { cn } from '@/lib/utils';
 import { AlertCircle, Clock3, FileText, Loader2, RefreshCw, Server } from 'lucide-react';
 import { tasksApi } from '@/lib/tasks';
 import { computeLaunchReasonKey, taskOverallProgress } from '@/lib/task-overall-progress';
@@ -184,35 +186,48 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
   const [copied, setCopied] = React.useState(false);
   const [retryingImport, setRetryingImport] = React.useState(false);
   const [importRetryError, setImportRetryError] = React.useState('');
+  const requestIdRef = React.useRef(0);
+  const inFlightCountRef = React.useRef(0);
 
   const loadRuntime = React.useCallback(async (background = false) => {
+    const requestId = ++requestIdRef.current;
+    inFlightCountRef.current += 1;
     if (!background) setLoading(true);
-    setError('');
-    const [progressResult, logsResult] = await Promise.allSettled([
-      tasksApi.getProgress(taskId),
-      tasksApi.getLogs(taskId),
-    ]);
+    try {
+      const [progressResult, logsResult] = await Promise.allSettled([
+        tasksApi.getProgress(taskId),
+        tasksApi.getLogs(taskId),
+      ]);
+      if (requestId !== requestIdRef.current) return;
 
-    if (progressResult.status === 'fulfilled') {
-      setProgress((previous) => (
-        previous && areTaskProgressResponsesEqual(previous, progressResult.value)
-          ? previous
-          : progressResult.value
-      ));
-    } else {
-      setError(t("tasks.taskRuntimeStatusUnavailable1f0b16"));
-    }
+      let nextError = '';
+      if (progressResult.status === 'fulfilled') {
+        setProgress((previous) => (
+          previous && areTaskProgressResponsesEqual(previous, progressResult.value)
+            ? previous
+            : progressResult.value
+        ));
+      } else {
+        nextError = t("tasks.taskRuntimeStatusUnavailable1f0b16");
+      }
 
-    if (logsResult.status === 'fulfilled') {
-      setLogs(logsResult.value);
-    } else if (progressResult.status === 'fulfilled') {
-      setError(t("tasks.taskLogsUnavailable7acb9f"));
+      if (logsResult.status === 'fulfilled') {
+        setLogs(logsResult.value);
+      } else if (progressResult.status === 'fulfilled') {
+        nextError = t("tasks.taskLogsUnavailable7acb9f");
+      }
+      setError((previous) => (previous === nextError ? previous : nextError));
+    } finally {
+      inFlightCountRef.current -= 1;
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-    if (!background) setLoading(false);
   }, [taskId, t]);
 
   React.useEffect(() => {
     void loadRuntime();
+    return () => {
+      requestIdRef.current += 1;
+    };
   }, [loadRuntime]);
 
   React.useEffect(() => {
@@ -230,7 +245,9 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
     ].includes(phase ?? '');
     const importStillActive = status === 'completed' && ['pending', 'queued', 'running'].includes(progress?.result_import_status ?? '');
     if (!['waiting_for_data', 'queued', 'running'].includes(status) && !executionStillActive && !importStillActive) return;
-    const timer = window.setInterval(() => void loadRuntime(true), 5000);
+    const timer = window.setInterval(() => {
+      if (inFlightCountRef.current === 0) void loadRuntime(true);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [initialStatus, loadRuntime, progress?.execution_phase, progress?.result_import_status, progress?.status]);
 
@@ -297,8 +314,8 @@ export function TaskRuntimeTab({ taskId, initialStatus, onResultImportChange }: 
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-md border border-warning-muted bg-warning-subtle px-3 py-2 text-sm text-warning-fg">
-          <AlertCircle className="h-4 w-4" /> {error}
+        <div className={cn('flex items-center gap-2 rounded-md border px-3 py-2 text-sm', badgeColors.amber)}>
+          <AlertCircle className="h-4 w-4 shrink-0" /> {error}
         </div>
       )}
 
