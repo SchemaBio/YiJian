@@ -77,7 +77,7 @@ FROM alpine:3.22 AS miniwdl-builder
 RUN --mount=type=bind,source=server/scripts/apk-install.sh,target=/tmp/apk-install.sh \
     sh /tmp/apk-install.sh python3 py3-pip binutils
 
-ARG MINIWDL_VERSION=1.15.0
+ARG MINIWDL_VERSION=1.16.0
 ARG PIP_INDEX_URL="https://pypi.org/simple"
 
 RUN --mount=type=bind,source=server/scripts/apk-install.sh,target=/tmp/apk-install.sh \

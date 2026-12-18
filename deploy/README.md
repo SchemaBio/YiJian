@@ -2,7 +2,7 @@
 
 YiJian ships as a **single unified, single-port container image** (`schemabio/yijian`)
 that bundles the Go germline backend (`yijian-server`, built on the Octopus core
-framework), the Next.js web UI, and MiniWDL (`1.15.0`).
+framework), the Next.js web UI, and MiniWDL (`1.16.0`).
 
 In unified `all` mode, Go `yijian-server` listens on the container's single
 exposed port (`:3000`), handles `/api/*` and `/health` directly (zero proxy
