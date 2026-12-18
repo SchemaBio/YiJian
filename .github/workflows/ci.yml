@@ -79,6 +79,7 @@ jobs:
         working-directory: web
         run: |
           pnpm typecheck
+          node scripts/copy-duckdb-assets.mjs
           pnpm test
 
   deploy-script:
