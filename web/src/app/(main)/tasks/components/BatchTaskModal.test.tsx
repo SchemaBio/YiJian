@@ -45,7 +45,7 @@ it('keeps SaaS retention acknowledgement before batch submission',async()=>{
  expect(screen.queryByRole('link',{name:/下载/})).not.toBeInTheDocument();
 });
 
-it('quotes each VCF reservation as 50 credits in a mixed batch', async () => {
+it('applies the buffer and per-task minimums in a mixed batch', async () => {
   mode.backend = 'squid';
   const actual = await vi.importActual<typeof import('@/lib/billing')>('@/lib/billing');
   vi.mocked(calculateEstimatedCredits).mockImplementation(actual.calculateEstimatedCredits);
@@ -59,5 +59,6 @@ it('quotes each VCF reservation as 50 credits in a mixed batch', async () => {
     ] });
   render(<BatchTaskModal isOpen onClose={vi.fn()} onCompleted={vi.fn()} />);
   upload(new File(['fixture'], 'mixed.xlsx'));
-  expect(await screen.findByText(/220 积分/)).toBeInTheDocument();
+  expect(screen.getByText(/16C.*32C/)).toBeInTheDocument();
+  expect(await screen.findByText(/254 积分/)).toBeInTheDocument();
 });

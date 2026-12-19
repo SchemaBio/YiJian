@@ -70,6 +70,9 @@ it('shows the SaaS retention checkbox as checked and unlocks submission', async 
   const view = render(<NewAnalysisPage />);
   try {
     fireEvent.click(await screen.findByRole('radio', { name: /BIZ-1/ }));
+    expect(screen.getByRole('heading', { name: '按核时计费' })).toBeVisible();
+    expect(screen.getByText(/115%/)).toBeVisible();
+    expect(screen.getByText(/VCF 注释 20 积分/)).toBeVisible();
     const checkbox = screen.getByRole('checkbox', { name: /我已阅读并同意上述保留期限/ });
     const submit = screen.getByRole('button', { name: '提交任务' });
     expect(submit).toBeDisabled();

@@ -40,7 +40,7 @@ function formatTime(value: string, t: TextTranslator = chineseText): string {
 
 function formatCredits(value: number | null | undefined, t: TextTranslator = chineseText): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '--';
-  return value.toLocaleString(t.locale, { maximumFractionDigits: 2 });
+  return value.toLocaleString(t.locale, { maximumFractionDigits: 10 });
 }
 
 export default function BillingSettingsPage() {
@@ -138,8 +138,9 @@ export default function BillingSettingsPage() {
   ];
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const multiplier = config && config.credit_rate_multiplier * (config.workflow_multiplier ?? 1);
   const creditsPerMinute = config
-    ? config.credits_per_minute * config.credit_rate_multiplier
+    ? config.credits_per_minute * (multiplier ?? 1)
     : null;
   const usableCredits = balance && config
     ? Math.max(0, balance.balance - config.min_balance)
@@ -243,7 +244,7 @@ export default function BillingSettingsPage() {
             </div>
             <div className="min-w-0 border-t border-border-default pt-5 lg:border-t-0 lg:px-6 lg:pt-0">
               <p className="text-xs text-fg-muted">{t("settings.billingMultiplier04bece")}</p>
-              <p className="mt-2 text-lg font-semibold tabular-nums text-fg-default">{formatCredits(config?.credit_rate_multiplier, t)}x</p>
+              <p className="mt-2 text-lg font-semibold tabular-nums text-fg-default">{formatCredits(multiplier, t)}x</p>
             </div>
             <div className="min-w-0 border-t border-border-default pt-5 lg:border-t-0 lg:pl-6 lg:pt-0">
               <p className="text-xs text-fg-muted">{t("settings.minimumRetainedCredits18c7ea")}</p>
@@ -257,10 +258,12 @@ export default function BillingSettingsPage() {
               <p>
                 {t("settings.creditsPerMinuteBaseCreditsPerMinuteba42eb")}{config && (
                   <span className="ml-2 tabular-nums text-fg-default">
-                    {t("settings.current21ddbc")}{formatCredits(config.credits_per_minute, t)} × {formatCredits(config.credit_rate_multiplier, t)} = {formatCredits(creditsPerMinute, t)} {t("settings.creditsMinutefd06c7")}</span>
+                    {t("settings.current21ddbc")}{formatCredits(config.credits_per_minute, t)} × {formatCredits(multiplier, t)} = {formatCredits(creditsPerMinute, t)} {t("settings.creditsMinutefd06c7")}</span>
                 )}
               </p>
-              <p>{t("settings.taskStartsAndRetriesReserveCreditsBasedecddd9")}</p>
+              <p>{t("billing.coreTimeReservation")}</p>
+              <p>{t("billing.coreTimeMinimum")}</p>
+              <p>{t("billing.coreTimeExceptions")}</p>
               <p>{t("settings.timeBasedCloudBillingRunsFromSuccessful8b3bb0")}</p>
               <p>{t("settings.billingStartsWhenTheNodeStartsAnd410661")}</p>
               <p>{t("settings.resultsAndReportDownloadsCostcf694d")}{formatCredits(config?.download_credits, t)} {t("settings.creditsEach31033b")}</p>

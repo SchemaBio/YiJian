@@ -21,7 +21,7 @@ it('keeps the loaded credit rate when baseline reading is retried', async () => 
   const create = await screen.findByRole('button', { name: '校正内置 CNV 基线' });
   expect(create).toBeEnabled();
   fireEvent.click(create);
-  expect(await screen.findByText('预计消耗 30 积分')).toBeInTheDocument();
+  expect(await screen.findByText('预计消耗 100 积分')).toBeInTheDocument();
   expect(screen.getByText(/每 GiB 2 积分/)).toBeInTheDocument();
   expect(getBillingConfig).toHaveBeenCalledTimes(1);
 });
@@ -57,7 +57,7 @@ it('keeps the confirmation open when deletion is rejected', async () => {
  expect(screen.getByRole('button', {name: '取消'})).toBeEnabled();
 });
 
-it.each([[2, 30], [10, 40]])('quotes selected samples at %i credits per GiB and submits both reads', async (rate, expectedCredits) => {
+it.each([[2, 100], [30, 120]])('quotes selected samples at %i credits per GiB and submits both reads', async (rate, expectedCredits) => {
  vi.mocked(getBillingConfig).mockResolvedValueOnce({credits_per_minute:1, credit_rate_multiplier:1, download_credits:1, min_balance:0, cnv_baseline_credits_per_gib:rate});
  Element.prototype.scrollIntoView = vi.fn();
  const file = (id: string, name: string, read_type: DataAsset['read_type'], extra: Partial<DataAsset> = {}): DataAsset => ({ id, file_name: name, read_type, file_size: 1024 ** 3, provider: 's3', status: 'completed', source: 'upload', created_at: '', updated_at: '', ...extra });

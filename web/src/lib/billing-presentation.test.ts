@@ -59,3 +59,10 @@ it.each(locales)('presents isolated development Stripe entries like live entries
   expect(billingTransactionDescription(row, t)).toBe(billingTransactionDescription(live, t));
  }
 });
+
+it('uses the original settlement snapshot to explain the core-time charge', () => {
+  expect(billingTransactionDescription({
+    ...reservation, billing_basis: 'task_settlement', billing_quantity: 32, billing_unit: 'vCPU',
+    billed_minutes: 40, credits_per_minute: 1, credit_rate_multiplier: 1.5,
+  })).toBe('32C · 40 分钟 · 每分钟 3 积分');
+});

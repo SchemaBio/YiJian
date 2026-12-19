@@ -127,7 +127,7 @@ export default function BaselinePage() {
   const selectedInputBytes = React.useMemo(() => {
     return selectedPairs.reduce((total, pair) => total + pair.read1.file_size + pair.read2.file_size, 0);
   }, [selectedPairs]);
-  const estimatedCredits = creditRate === null ? null : Math.max(30, Math.ceil(selectedInputBytes / (1024 ** 3)) * creditRate);
+  const estimatedCredits = creditRate === null ? null : Math.max(100, Math.ceil(selectedInputBytes / (1024 ** 3)) * creditRate);
 
   const filteredItems = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
