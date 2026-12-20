@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { billingTransactionTaskId, summarizeTaskBilling, getBillingConfig, calculateEstimatedCredits, type BillingTransaction } from './billing';
 
 it('does not turn an approval credit grant user reference into a task link', () => {
@@ -55,14 +55,17 @@ describe('task reservations across retries', () => {
   });
 });
 
-vi.mock('./api', () => ({ api: { get: vi.fn() } }));
+afterEach(() => vi.unstubAllGlobals());
 
-it('reads uncached organization rates rather than the platform administrator baseline', async () => {
-  const { api } = await import('./api');
+it('requests uncached organization rates for the germline-v2 workflow', async () => {
   const config = { credits_per_minute: 1, credit_rate_multiplier: 2, download_credits: 1, min_balance: -20 };
-  vi.mocked(api.get).mockResolvedValueOnce(config);
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: config }));
+  vi.stubGlobal('fetch', fetcher);
   expect(await getBillingConfig()).toEqual(config);
-  expect(api.get).toHaveBeenCalledWith('/v1/billing/effective-config?workflow_contract_version=germline-v2', { coreApi: false, cache: 'no-store' });
+  expect(fetcher).toHaveBeenCalledWith(
+    '/api/v1/billing/effective-config?workflow_contract_version=germline-v2',
+    expect.objectContaining({ method: 'GET', cache: 'no-store' }),
+  );
   expect(calculateEstimatedCredits(60, config)).toBe(138);
 });
 
