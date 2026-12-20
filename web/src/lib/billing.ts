@@ -85,7 +85,7 @@ export function calculateEstimatedCredits(minutes: number, config: BillingConfig
   const estimate = taskTemplate === 'vcf2anno' ? 25 : Math.max(1, Math.ceil(minutes) || 1);
   if (!Number.isSafeInteger(estimate) || !Number.isSafeInteger(config.credits_per_minute)
       || !Number.isFinite(config.credit_rate_multiplier) || !Number.isFinite(config.workflow_multiplier ?? 1)) return null;
-  // Mirror the platform (2 decimals) × org (4) × workflow (4) snapshot.
+  // Mirror the effective tenant/platform × workflow multiplier snapshot.
   // Integer arithmetic keeps whole-credit boundaries exact before rounding up.
   const rate = BigInt(Math.round(config.credit_rate_multiplier * 1e6));
   const workflow = BigInt(Math.round((config.workflow_multiplier ?? 1) * 1e4));
