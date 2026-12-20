@@ -1,4 +1,12 @@
 /* Shared workspace surfaces. Colors follow the application's theme tokens. */
+.yj-mobile-actions > button,
+.yj-mobile-actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-width: 40px;
+}
 .yj-announcement-trigger { position:relative; display:grid; place-items:center; padding:8px; border-radius:7px; color:var(--yj-text-muted); }
 .yj-announcement-trigger:hover { color:var(--yj-text-strong); background:var(--yj-panel-subtle); }
 .yj-announcement-trigger[data-state='open'] { color:var(--yj-text-strong); background:var(--yj-panel-subtle); }

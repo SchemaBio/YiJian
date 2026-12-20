@@ -149,6 +149,7 @@ export function AppShellView({ children, path, extraTools, SidebarNav, MobileNav
   const fixedTaskWorkspace = /^\/tasks\/[^/]+$/.test(pathname) || pathname === '/history';
   const { collapsed, setCollapsed } = useSidebarState();
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const narrowHeader = useMediaQuery('(max-width: 479px)');
   const isTablet = useMediaQuery('(min-width: 768px) and (max-width: 1279px)');
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
 
@@ -178,17 +179,20 @@ export function AppShellView({ children, path, extraTools, SidebarNav, MobileNav
     return (
       <div className={`h-dvh overflow-hidden flex flex-col yj-modern yj-workspace`}>
         {/* Mobile Header */}
-        <header className="h-14 shrink-0 flex items-center justify-between px-3 sm:px-4 border-b border-[var(--yj-border-subtle)] bg-[var(--yj-panel-bg)]">
-          <div className="flex shrink-0 items-center gap-2">
+        <header className="h-14 shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 border-b border-[var(--yj-border-subtle)] bg-[var(--yj-panel-bg)]">
+          <div className="flex min-w-0 items-center gap-2">
             <Image src="/logo.svg" alt={t("common.appName")} width={30} height={30} />
-            <span className="whitespace-nowrap font-semibold text-fg-default max-[420px]:hidden">{t("common.appName")}</span>
+            <span className="hidden whitespace-nowrap font-semibold text-fg-default sm:inline">{t("common.appName")}</span>
+            {!publicResult && <ResearchUseBadge />}
           </div>
-          <div className="flex items-center gap-0">
-            {extraTools}<ResearchUseBadge /><BillingDisplay compact />
+          <div className={publicResult ? 'flex min-w-0 items-center' : 'yj-mobile-actions flex shrink-0 items-center gap-2 max-[359px]:gap-1'}>
+            {!narrowHeader && <BillingDisplay compact />}
+            {extraTools}
+            {publicResult && <ResearchUseBadge />}
             <AnnouncementButton /><SupportDialog />
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-md hover:bg-canvas-inset"
+              className="grid place-items-center rounded-md p-2 text-fg-muted hover:bg-canvas-inset"
               aria-label={mobileMenuOpen ? t("common.closeMenu82baef") : t("common.openMenu065c3a")}
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -200,6 +204,7 @@ export function AppShellView({ children, path, extraTools, SidebarNav, MobileNav
           <MobileNav
             currentSection={currentSection}
             onClose={() => setMobileMenuOpen(false)}
+            tools={narrowHeader && <BillingDisplay compact onNavigate={() => setMobileMenuOpen(false)} />}
           />
         )}
         <main className={`flex min-h-0 flex-1 flex-col ${fixedTaskWorkspace ? 'overflow-hidden' : 'overflow-auto'}`}>{children}</main>
@@ -225,8 +230,9 @@ export function AppShellView({ children, path, extraTools, SidebarNav, MobileNav
           </div>
 
           {/* Right: Settings + About */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {extraTools}<ResearchUseBadge /><BillingDisplay />
+          <div className="flex items-center gap-2 shrink-0">
+            {publicResult && extraTools}<ResearchUseBadge /><BillingDisplay />
+            {!publicResult && extraTools}
             <AnnouncementButton /><SupportDialog />
             {!publicResult && <Link
               href="/settings"

@@ -8,4 +8,25 @@ import { SidebarNav } from './SidebarNav';
 import { MobileNav } from './MobileNav';
 import { BillingDisplay } from '@/components/BillingDisplay';
 import { SupportDialog } from '@/components/support/SupportDialog';
-export function AppShell({children}:{children:React.ReactNode}) { const pathname=usePathname(); return <OperationScope permission={permissionForPath(pathname)}><AnnouncementsProvider><AppShellView SidebarNav={SidebarNav} MobileNav={MobileNav} BillingDisplay={BillingDisplay} SupportDialog={SupportDialog} AnnouncementButton={AnnouncementButton} AnnouncementBanners={AnnouncementBanners}>{children}</AppShellView></AnnouncementsProvider></OperationScope>; }
+import { UploadProgressMenu } from './UploadProgressMenu';
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <OperationScope permission={permissionForPath(pathname)}>
+      <AnnouncementsProvider>
+        <AppShellView
+          extraTools={<UploadProgressMenu />}
+          SidebarNav={SidebarNav}
+          MobileNav={MobileNav}
+          BillingDisplay={BillingDisplay}
+          SupportDialog={SupportDialog}
+          AnnouncementButton={AnnouncementButton}
+          AnnouncementBanners={AnnouncementBanners}
+        >
+          {children}
+        </AppShellView>
+      </AnnouncementsProvider>
+    </OperationScope>
+  );
+}

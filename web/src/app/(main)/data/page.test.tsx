@@ -48,7 +48,7 @@ it.each(['footer', 'close'])('allows hiding an active self-hosted upload via %s 
  const view=await screen.findByRole('button',{name:/查看上传/});
  fireEvent.click(view);
  const dialog=screen.getByRole('dialog');
- const hide=within(dialog).getByRole('button',{name:'隐藏到数据中心'});
+ const hide=within(dialog).getByRole('button',{name:'收起'});
  expect(hide).toBeEnabled();
  expect(within(dialog).getByText('27%')).toBeInTheDocument();
  fireEvent.click(control==='footer'?hide:within(dialog).getByRole('button',{name:'关闭弹窗'}));
@@ -64,7 +64,7 @@ it('keeps the upload window open during cancellation in self-hosting', async () 
  const {rerender}=render(<DataCenterPage/>);
  fireEvent.click(await screen.findByRole('button',{name:/查看上传/}));
  uploads.activeUpload={...uploads.activeUpload,status:'canceling'};rerender(<DataCenterPage/>);
- expect(within(screen.getByRole('dialog')).getByRole('button',{name:'隐藏到数据中心'})).toBeDisabled();
+ expect(within(screen.getByRole('dialog')).getByRole('button',{name:'收起'})).toBeDisabled();
  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'关闭弹窗'}));
  expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
@@ -73,8 +73,8 @@ it('preserves the existing SaaS upload window behavior', async () => {
  vi.mocked(listDataAssets).mockResolvedValue({items:[],total:0,page:1,page_size:20,total_pages:0});
  render(<DataCenterPage/>);
  fireEvent.click(await screen.findByRole('button',{name:/查看上传/}));
- expect(within(screen.getByRole('dialog')).getByRole('button',{name:'隐藏到数据中心'})).toBeEnabled();
- fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'隐藏到数据中心'}));
+ expect(within(screen.getByRole('dialog')).getByRole('button',{name:'收起'})).toBeEnabled();
+ fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'收起'}));
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
  expect(uploads.cancelUpload).not.toHaveBeenCalled();
 });

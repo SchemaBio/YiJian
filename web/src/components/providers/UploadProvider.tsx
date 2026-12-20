@@ -60,7 +60,7 @@ interface UploadContextValue {
   refreshCapacity: () => Promise<UploadStorageStats>;
   queuedCount: number;
   queuedUploads: QueuedUpload[];
-  retries: Record<string, { progress: number; status: 'uploading' | 'completed' | 'failed'; error?: string }>;
+  retries: Record<string, { fileName: string; progress: number; status: 'uploading' | 'completed' | 'failed'; error?: string }>;
   retryFile: (id: string, file: File) => Promise<void>;
   activeUpload: GlobalUploadState | null;
   canceling: boolean;
@@ -150,10 +150,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     retryControllers.current.set(id, controller);
     // The provider owns transfers, so route components can unmount freely.
-    setRetries(current => ({ ...current, [id]: { status: 'uploading', progress: 0 } }));
+    const fileName = file.name;
+    setRetries(current => ({ ...current, [id]: { fileName, status: 'uploading', progress: 0 } }));
     try {
-      await retryDataAsset(id, file, progress => setRetries(current => ({ ...current, [id]: { status: 'uploading', progress } })), controller.signal);
-      setRetries(current => ({ ...current, [id]: { status: 'completed', progress: 100 } }));
+      await retryDataAsset(id, file, progress => setRetries(current => ({ ...current, [id]: { fileName, status: 'uploading', progress } })), controller.signal);
+      setRetries(current => ({ ...current, [id]: { fileName, status: 'completed', progress: 100 } }));
       updateUploadState(current => current ? { ...current, files: current.files.filter(item => item.fileId !== id) } : current);
     } catch (cause) {
       setRetries(current => ({ ...current, [id]: { ...current[id], status: 'failed', error: errorText(cause, t) } }));
