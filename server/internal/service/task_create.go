@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -393,6 +394,7 @@ func (s *TaskService) CreateTask(ctx context.Context, req *model.TaskCreateReque
 	} else {
 		genome, _ := inputs["reference_genome"].(string)
 		workflow.UseLocalReferenceDir(inputs, req.Template, genome, s.cfg.Task.ReferenceDir)
+		workflow.UseLocalRuntimeConfig(inputs, req.Template, s.cfg.Task.TemplateDir, string(executor), os.Getenv("WORKFLOW_RUNTIME_CONFIG"), runtime.NumCPU())
 	}
 	inputJSON, err := json.Marshal(inputs)
 	if err != nil {

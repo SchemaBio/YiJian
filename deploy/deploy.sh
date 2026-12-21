@@ -163,6 +163,23 @@ check_config() {
   resolve_igv_reference IGV_HG38_FASTA_PATH GRCh38
   [ -r "$WORKFLOW_HOST_DIR/conf/$DEFAULT_EXECUTOR.cfg" ] && [ -f "$WORKFLOW_HOST_DIR/conf/$DEFAULT_EXECUTOR.cfg" ] ||
     die "WORKFLOW_HOST_DIR/conf/$DEFAULT_EXECUTOR.cfg must be a readable file"
+  if [ -n "${WORKFLOW_RUNTIME_CONFIG:-}" ]; then
+    local runtime_cfg="$WORKFLOW_RUNTIME_CONFIG"
+    if [[ "$runtime_cfg" != /* ]]; then
+      if [ -f "$WORKFLOW_HOST_DIR/$runtime_cfg" ]; then
+        runtime_cfg="$WORKFLOW_HOST_DIR/$runtime_cfg"
+      elif [ -f "$WORKFLOW_HOST_DIR/conf/$runtime_cfg" ]; then
+        runtime_cfg="$WORKFLOW_HOST_DIR/conf/$runtime_cfg"
+      else
+        runtime_cfg="$WORKFLOW_HOST_DIR/$runtime_cfg"
+      fi
+    fi
+    [ -r "$runtime_cfg" ] && [ -f "$runtime_cfg" ] ||
+      die "WORKFLOW_RUNTIME_CONFIG must point to a readable file"
+    WORKFLOW_RUNTIME_CONFIG="$runtime_cfg"
+  fi
+  WORKFLOW_RUNTIME_CONFIG="${WORKFLOW_RUNTIME_CONFIG:-}"
+  export WORKFLOW_RUNTIME_CONFIG
   [ -f "$RUNTIME_ENV" ] || die "runtime secrets are missing; run bash ./deploy.sh init"
   [ "${#OCTOPUS_JWT_SECRET}" -ge 32 ] || die "generated OCTOPUS_JWT_SECRET is too short"
 

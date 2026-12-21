@@ -68,6 +68,16 @@ grep -Fq 'conf/slurm.cfg must be a readable file' "$TEST_DIR/check.log"
 touch "$TEST_DIR/workflows/conf/slurm.cfg"
 (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >/dev/null)
 
+printf 'WORKFLOW_RUNTIME_CONFIG=conf/runtime.16C.json\n' >>"$TEST_DIR/.env"
+if (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >check.log 2>&1); then
+  echo "missing runtime config unexpectedly passed" >&2
+  exit 1
+fi
+grep -Fq 'WORKFLOW_RUNTIME_CONFIG must point to a readable file' "$TEST_DIR/check.log"
+printf '{}\n' >"$TEST_DIR/workflows/conf/runtime.16C.json"
+(cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >/dev/null)
+sed -i '/^WORKFLOW_RUNTIME_CONFIG=/d' "$TEST_DIR/.env"
+
 sed -i 's/^DEFAULT_EXECUTOR=.*/DEFAULT_EXECUTOR=invalid/' "$TEST_DIR/.env"
 if (cd "$TEST_DIR" && PATH="$TEST_DIR/bin:$PATH" bash ./deploy.sh check >check.log 2>&1); then
   echo "invalid executor unexpectedly passed" >&2

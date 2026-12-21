@@ -72,6 +72,7 @@ services:
       PARQUET_CACHE_DIR: ${DATA_ROOT:-./data}/parquet-cache
       TEMPLATE_DIR: ${WORKFLOW_HOST_DIR:-./workflows}
       WORKFLOW_REFERENCE_DIR: ${WORKFLOW_REFERENCE_DIR:-./database}
+      WORKFLOW_RUNTIME_CONFIG: ${WORKFLOW_RUNTIME_CONFIG:-}
       DEFAULT_EXECUTOR: ${DEFAULT_EXECUTOR:-local}
       DOCKER_CONFIG: ${MINIWDL_DOCKER_CONFIG:-./.generated/miniwdl-docker}
       MINIWDL__DOCKER_SWARM__AUTO_INIT: "true"
