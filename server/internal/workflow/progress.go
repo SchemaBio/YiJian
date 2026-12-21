@@ -23,14 +23,14 @@ var progressProfiles = map[string]progressProfile{
 		{"preparation", "VCF 初始化", 15, []string{"InitializeVcf"}}, {"sex_inference", "性别推算", 2, []string{"InferSex"}}, {"annotation", "VEP 注释", 70, []string{"Annotate"}}, {"report", "报表与索引", 10, []string{"IndexAnnotatedVcf", "SNPInDelReport"}},
 	}},
 	"germline_single": {stages: []progressStageProfile{
-		{"preparation", "准备", 3, []string{"FixBed", "TargetBed"}},
+		{"preparation", "准备", 3, []string{"FixBed"}},
 		{"alignment", "预处理与比对", 30, []string{"Fastp", "BwaAlign", "Markdup"}},
 		{"quality_control", "质控", 8, []string{"SamtoolsSexCheck", "Xamdst", "MtXamdst", "CollectQCMetrics", "FingerPrint", "QCReport"}},
 		{"small_variants", "SNV/Indel 分析", 34, []string{"DeepVariant", "SplitVcfHap", "Whatshap", "UniversalMergeVcfsHap", "LeftAlignAndTrimVariants", "SplitVcf", "VEP_Parallel", "UniversalMergeVcfs", "SNPInDelReport"}},
 		{"secondary_analysis", "MT/CNV/ROH/MEI/STR 分析", 22, []string{"CreateMitoBed", "MitochondrialMutect2", "MtVEP", "MTReport", "CNVKitAntitarget", "CNVKitCoverage", "CNVKitFix", "CNVGene", "CNVRegion", "CNVAnnoGene", "CNVAnnoRegion", "AutoMap", "ROHReport", "TIEA_WES", "MeiVEP", "MEIReport", "ExpansionHunter", "Stranger", "STRReport"}},
 	}},
 	"germline_trio": {stages: []progressStageProfile{
-		{"preparation", "准备", 3, []string{"FixBed", "TargetBed"}},
+		{"preparation", "准备", 3, []string{"FixBed"}},
 		{"alignment", "三成员预处理与比对", 34, []string{"Fastp", "BwaAlign", "Markdup"}},
 		{"quality_control", "三成员质控", 10, []string{"SamtoolsSexCheck", "Xamdst", "MtXamdst", "CollectQCMetrics", "FingerPrint", "QCReport"}},
 		{"family_variants", "家系变异分析", 28, []string{"DeepVariant", "GLNexus", "Peddy", "SplitVcfHap", "Whatshap", "UniversalMergeVcfsHap", "LeftAlignAndTrimVariants", "SplitVcf", "VEP_Parallel", "UniversalMergeVcfs", "SNPInDelReport"}},
@@ -87,10 +87,19 @@ func CalculateAnalysisProgress(template string, tasks []model.SepiidaTask, workf
 			observed[alias] = append(observed[alias], task.Status)
 		}
 	}
+	normalizedTemplate := normalizeProgressTemplate(template)
+	// Legacy single/trio workflows ran TargetBed alongside FixBed; schema-germline
+	// WDL 1.2 removed unused TargetBed calls. Fold TargetBed into FixBed when
+	// observed so both legacy and WDL 1.2 workflows report accurate preparation progress.
+	if normalizedTemplate == "germline_single" || normalizedTemplate == "germline_trio" {
+		if statuses := observed["TargetBed"]; len(statuses) > 0 {
+			observed["FixBed"] = append(observed["FixBed"], statuses...)
+		}
+	}
 	// New trio workflows prepare the proband-centred VCF independently of
 	// GLNexus. Share the existing family preparation weight between both calls
 	// when observed, retaining the denominator used by historical workflows.
-	if normalizeProgressTemplate(template) == "germline_trio" {
+	if normalizedTemplate == "germline_trio" {
 		if statuses := observed["ProbandFamilyVCF"]; len(statuses) > 0 {
 			observed["GLNexus"] = append(observed["GLNexus"], statuses...)
 		}
@@ -99,7 +108,7 @@ func CalculateAnalysisProgress(template string, tasks []model.SepiidaTask, workf
 	// target rebinning. Keep progress weights compatible with older workflows.
 	if statuses := observed["ReferenceBins"]; len(statuses) > 0 {
 		observed["CNVKitAntitarget"] = statuses
-		if normalizeProgressTemplate(template) == "germline_baseline_fix" {
+		if normalizedTemplate == "germline_baseline_fix" {
 			observed["TargetBed"] = statuses
 		}
 	}

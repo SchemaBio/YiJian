@@ -602,6 +602,7 @@ func (s *TaskService) launchTask(task *model.Task) {
 	}
 	genome, _ := executionInputs["reference_genome"].(string)
 	workflow.UseLocalReferenceDir(wdlInputs, task.Template, genome, s.cfg.Task.ReferenceDir)
+	workflow.UseLocalRuntimeConfig(wdlInputs, task.Template, s.cfg.Task.TemplateDir)
 	encoded, err := json.Marshal(wdlInputs)
 	if err != nil {
 		s.updateTaskError(task, "Failed to encode workflow inputs")
@@ -691,7 +692,11 @@ func (s *TaskService) launchTask(task *model.Task) {
 }
 
 func (s *TaskService) miniWDLCommand(task *model.Task, inputFile string) *exec.Cmd {
-	return octtask.MiniWDLCommand(s.cfg, task.Executor, task.Template, task.ConfigFile, task.UUID, inputFile)
+	cmd := octtask.MiniWDLCommand(s.cfg, task.Executor, task.Template, task.ConfigFile, task.UUID, inputFile)
+	if strings.TrimSpace(s.cfg.Task.TemplateDir) != "" {
+		cmd.Dir = s.cfg.Task.TemplateDir
+	}
+	return cmd
 }
 
 func (s *TaskService) updateTaskError(task *model.Task, errMsg string) {
