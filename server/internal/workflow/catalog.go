@@ -3,8 +3,10 @@ package workflow
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -13,6 +15,9 @@ import (
 
 // ImageWorkflowDir is the default WDL workflow directory inside the CVM image.
 const ImageWorkflowDir = "/home/ubuntu/schema-germline"
+
+// DefaultRuntimeConfigPath is the default WDL 1.2 runtime config path in the CVM image.
+const DefaultRuntimeConfigPath = ImageWorkflowDir + "/conf/runtime.32C.json"
 
 // ContractVersion identifies the input shape expected by the workflow bundle
 // baked into the SaaS CVM image. Keep this in the dispatch contract so an
@@ -31,7 +36,7 @@ type Definition struct {
 
 var definitions = map[string]Definition{
 	"germline_vcf2anno": {Name: "germline_vcf2anno", ShortName: "vcf2anno", Domain: "germline", Workflow: "VCF2Anno", Description: "VCF SNP/InDel annotation", Inputs: mustParseInputs(`{
-"VCF2Anno.prefix":"sample", "VCF2Anno.vcf":"", "VCF2Anno.assembly":"GRCh37", "VCF2Anno.fasta":"/mnt/data/database/Homo_sapiens.GRCh37.dna.primary_assembly.fa", "VCF2Anno.ref_dir":"/mnt/data/database", "VCF2Anno.cache_dir":"/mnt/data/database/vep", "VCF2Anno.schema_bundle":"/mnt/data/database/schema_bundle", "VCF2Anno.threads":8, "VCF2Anno.clinvar_version":"20260415", "VCF2Anno.sex_min_sites":100, "VCF2Anno.female_max_ratio":0.5, "VCF2Anno.male_min_ratio":0.7
+"VCF2Anno.prefix":"sample", "VCF2Anno.vcf":"", "VCF2Anno.assembly":"GRCh37", "VCF2Anno.fasta":"/mnt/data/database/Homo_sapiens.GRCh37.dna.primary_assembly.fa", "VCF2Anno.ref_dir":"/mnt/data/database", "VCF2Anno.cache_dir":"/mnt/data/database/vep", "VCF2Anno.schema_bundle":"/mnt/data/database/schema_bundle", "VCF2Anno.threads":8, "VCF2Anno.clinvar_version":"20260415", "VCF2Anno.sex_min_sites":100, "VCF2Anno.female_max_ratio":0.5, "VCF2Anno.male_min_ratio":0.7, "VCF2Anno.runtime_config":"/home/ubuntu/schema-germline/conf/runtime.32C.json"
 }`)},
 	"germline_single": {
 		Name:        "germline_single",
@@ -54,7 +59,8 @@ var definitions = map[string]Definition{
 			"SingleWES.cnv_dup_threshold": 2.5,
 			"SingleWES.cnv_del_threshold": 1.5,
 			"SingleWES.cache_dir": "/mnt/data/database/vep",
-			"SingleWES.schema_bundle": "/mnt/data/database/schema_bundle"
+			"SingleWES.schema_bundle": "/mnt/data/database/schema_bundle",
+			"SingleWES.runtime_config": "/home/ubuntu/schema-germline/conf/runtime.32C.json"
 		}`),
 	},
 	"germline_trio": {
@@ -90,7 +96,8 @@ var definitions = map[string]Definition{
 			"TrioWES.cnv_dup_threshold": 2.5,
 			"TrioWES.cnv_del_threshold": 1.5,
 			"TrioWES.cache_dir": "/mnt/data/database/vep",
-			"TrioWES.schema_bundle": "/mnt/data/database/schema_bundle"
+			"TrioWES.schema_bundle": "/mnt/data/database/schema_bundle",
+			"TrioWES.runtime_config": "/home/ubuntu/schema-germline/conf/runtime.32C.json"
 		}`),
 	},
 	"germline_baseline_fix": {
@@ -114,7 +121,8 @@ var definitions = map[string]Definition{
 				"/mnt/data/test/202511_father_ILMN_2.fq.gz",
 				"/mnt/data/test/202511_mother_ILMN_2.fq.gz"
 			],
-			"CNVBaselineFix.ref_dir": "/mnt/data/database"
+			"CNVBaselineFix.ref_dir": "/mnt/data/database",
+			"CNVBaselineFix.runtime_config": "/home/ubuntu/schema-germline/conf/runtime.32C.json"
 		}`),
 	},
 }
@@ -210,6 +218,118 @@ func UseLocalReferenceDir(inputs map[string]interface{}, template, genome, refer
 			inputs[key] = filepath.Join(referenceDir, strings.TrimPrefix(defaultPath, catalogDir))
 		}
 	}
+}
+
+var (
+	wdlWorkflowDeclPattern  = regexp.MustCompile(`^\s*workflow\s+[A-Za-z_][A-Za-z0-9_]*\s*\{`)
+	wdlRuntimeConfigPattern = regexp.MustCompile(`^\s*File\s+runtime_config(?:\s|=|$)`)
+)
+
+const exampleWorkflowDir = "/path/to/schema-germline"
+
+// UseLocalRuntimeConfig resolves <Workflow>.runtime_config for self-hosted
+// (local/Slurm/LSF) execution directly from inputs:
+//  1. If inputs already specifies a non-default <Workflow>.runtime_config path,
+//     use it directly (resolving relative paths against templateDir).
+//  2. Otherwise, if <templateDir>/inputs/<template>.json defines
+//     <Workflow>.runtime_config, use that path (relocating the example
+//     /path/to/schema-germline prefix or relative paths against templateDir).
+//  3. Otherwise, relocate the catalog default path under templateDir.
+//
+// If the checkout's WDL does not declare File runtime_config (legacy
+// schema-germline), the key is removed for backward compatibility.
+func UseLocalRuntimeConfig(inputs map[string]interface{}, template, templateDir string) {
+	if inputs == nil {
+		return
+	}
+	def, ok := findDefinitionByTemplate(template)
+	if !ok {
+		return
+	}
+	key := def.Workflow + ".runtime_config"
+	templateDir = strings.TrimSpace(templateDir)
+	if templateDir != "" {
+		wdlFile := filepath.Join(templateDir, def.ShortName+".wdl")
+		if declared, checked := wdlDeclaresRuntimeConfig(wdlFile); checked && !declared {
+			delete(inputs, key)
+			return
+		}
+	}
+	if current, ok := inputs[key].(string); ok {
+		trimmed := strings.TrimSpace(current)
+		if trimmed != "" && trimmed != DefaultRuntimeConfigPath {
+			inputs[key] = resolveInputRuntimeConfigPath(trimmed, templateDir)
+			return
+		}
+	}
+	if templateDir == "" {
+		return
+	}
+	if configured := readTemplateInputRuntimeConfig(templateDir, def.ShortName, key); configured != "" {
+		inputs[key] = resolveInputRuntimeConfigPath(configured, templateDir)
+		return
+	}
+	inputs[key] = filepath.Join(templateDir, "conf", "runtime.32C.json")
+}
+
+func findDefinitionByTemplate(template string) (Definition, bool) {
+	needle := strings.TrimSpace(template)
+	for _, def := range definitions {
+		if def.ShortName == needle || def.Name == needle {
+			return def, true
+		}
+	}
+	return Definition{}, false
+}
+
+func wdlDeclaresRuntimeConfig(wdlPath string) (declared bool, checked bool) {
+	data, err := os.ReadFile(wdlPath)
+	if err != nil {
+		return false, false
+	}
+	inWorkflow := false
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.SplitN(rawLine, "#", 2)[0]
+		if !inWorkflow {
+			if wdlWorkflowDeclPattern.MatchString(line) {
+				inWorkflow = true
+			}
+			continue
+		}
+		if wdlRuntimeConfigPattern.MatchString(line) {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+func readTemplateInputRuntimeConfig(templateDir, shortName, key string) string {
+	inputFile := filepath.Join(templateDir, "inputs", shortName+".json")
+	data, err := os.ReadFile(inputFile)
+	if err != nil {
+		return ""
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return ""
+	}
+	value, _ := parsed[key].(string)
+	return strings.TrimSpace(value)
+}
+
+func resolveInputRuntimeConfigPath(rawPath, templateDir string) string {
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" || templateDir == "" {
+		return trimmed
+	}
+	if strings.HasPrefix(trimmed, exampleWorkflowDir+"/") {
+		rel := strings.TrimPrefix(trimmed, exampleWorkflowDir+"/")
+		return filepath.Join(templateDir, filepath.FromSlash(rel))
+	}
+	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") {
+		return trimmed
+	}
+	return filepath.Join(templateDir, filepath.FromSlash(trimmed))
 }
 
 // IsSupported returns true if the template name is a known workflow.

@@ -393,6 +393,7 @@ func (s *TaskService) CreateTask(ctx context.Context, req *model.TaskCreateReque
 	} else {
 		genome, _ := inputs["reference_genome"].(string)
 		workflow.UseLocalReferenceDir(inputs, req.Template, genome, s.cfg.Task.ReferenceDir)
+		workflow.UseLocalRuntimeConfig(inputs, req.Template, s.cfg.Task.TemplateDir)
 	}
 	inputJSON, err := json.Marshal(inputs)
 	if err != nil {

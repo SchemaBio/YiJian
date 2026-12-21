@@ -8,8 +8,8 @@ import (
 
 func TestProgressProfilesCoverKnownWDLCallsExactlyOnce(t *testing.T) {
 	expected := map[string][]string{
-		"germline_single":       {"FixBed", "TargetBed", "Fastp", "BwaAlign", "Markdup", "SamtoolsSexCheck", "Xamdst", "CreateMitoBed", "MtXamdst", "CollectQCMetrics", "FingerPrint", "QCReport", "DeepVariant", "SplitVcfHap", "Whatshap", "UniversalMergeVcfsHap", "LeftAlignAndTrimVariants", "SplitVcf", "VEP_Parallel", "UniversalMergeVcfs", "SNPInDelReport", "MitochondrialMutect2", "MtVEP", "MTReport", "CNVKitAntitarget", "CNVKitCoverage", "CNVKitFix", "CNVGene", "CNVRegion", "CNVAnnoGene", "CNVAnnoRegion", "AutoMap", "ROHReport", "TIEA_WES", "MeiVEP", "MEIReport", "ExpansionHunter", "Stranger", "STRReport"},
-		"germline_trio":         {"FixBed", "TargetBed", "Fastp", "BwaAlign", "Markdup", "SamtoolsSexCheck", "Xamdst", "CreateMitoBed", "MtXamdst", "CollectQCMetrics", "FingerPrint", "QCReport", "DeepVariant", "GLNexus", "Peddy", "SplitVcfHap", "Whatshap", "UniversalMergeVcfsHap", "LeftAlignAndTrimVariants", "SplitVcf", "VEP_Parallel", "UniversalMergeVcfs", "SNPInDelReport", "MitochondrialMutect2", "MtVEP", "MTReport", "CNVKitAntitarget", "CNVKitCoverage", "CNVKitFix", "CNVGene", "CNVRegion", "CNVAnnoGene", "CNVAnnoRegion", "AutoMap", "ROHReport", "AutoMapParent1", "ROHReportParent1", "AutoMapParent2", "ROHReportParent2", "UPD", "TIEA_WES", "MeiVEP", "MEIReport", "ExpansionHunter", "Stranger", "STRReport"},
+		"germline_single":       {"FixBed", "Fastp", "BwaAlign", "Markdup", "SamtoolsSexCheck", "Xamdst", "CreateMitoBed", "MtXamdst", "CollectQCMetrics", "FingerPrint", "QCReport", "DeepVariant", "SplitVcfHap", "Whatshap", "UniversalMergeVcfsHap", "LeftAlignAndTrimVariants", "SplitVcf", "VEP_Parallel", "UniversalMergeVcfs", "SNPInDelReport", "MitochondrialMutect2", "MtVEP", "MTReport", "CNVKitAntitarget", "CNVKitCoverage", "CNVKitFix", "CNVGene", "CNVRegion", "CNVAnnoGene", "CNVAnnoRegion", "AutoMap", "ROHReport", "TIEA_WES", "MeiVEP", "MEIReport", "ExpansionHunter", "Stranger", "STRReport"},
+		"germline_trio":         {"FixBed", "Fastp", "BwaAlign", "Markdup", "SamtoolsSexCheck", "Xamdst", "CreateMitoBed", "MtXamdst", "CollectQCMetrics", "FingerPrint", "QCReport", "DeepVariant", "GLNexus", "Peddy", "SplitVcfHap", "Whatshap", "UniversalMergeVcfsHap", "LeftAlignAndTrimVariants", "SplitVcf", "VEP_Parallel", "UniversalMergeVcfs", "SNPInDelReport", "MitochondrialMutect2", "MtVEP", "MTReport", "CNVKitAntitarget", "CNVKitCoverage", "CNVKitFix", "CNVGene", "CNVRegion", "CNVAnnoGene", "CNVAnnoRegion", "AutoMap", "ROHReport", "AutoMapParent1", "ROHReportParent1", "AutoMapParent2", "ROHReportParent2", "UPD", "TIEA_WES", "MeiVEP", "MEIReport", "ExpansionHunter", "Stranger", "STRReport"},
 		"germline_baseline":     {"ValidateInputs", "FixBed", "TargetBed", "CNVKitAntitarget", "Fastp", "BwaAlign", "Markdup", "CNVKitCoverage", "CNVKitReference"},
 		"germline_baseline_fix": {"ValidateInputs", "FixBed", "TargetBed", "CNVKitAntitarget", "Fastp", "BwaAlign", "Markdup", "CNVKitCoverage", "NewBatchReference", "UpdateReference"},
 	}
@@ -111,5 +111,30 @@ func TestTrioProgressCountsActualMiniWDLScatterNames(t *testing.T) {
 	}
 	if len(progress.ActiveStages) != 1 || progress.ActiveStages[0] != "family_variants" {
 		t.Fatalf("VEP shard must activate family analysis: %+v", progress.ActiveStages)
+	}
+}
+
+func TestSingleAndTrioPreparationProgressHandlesWDL12AndLegacyTargetBed(t *testing.T) {
+	for _, tmpl := range []string{"germline_single", "germline_trio"} {
+		wdl12 := CalculateAnalysisProgress(tmpl, []model.SepiidaTask{
+			{JobName: "call-FixBed", Status: model.SepiidaStatusSuccess},
+		}, false)
+		if wdl12.Stages[0].Percent != 100 || wdl12.Stages[0].Status != "success" {
+			t.Fatalf("%s WDL 1.2 preparation stage did not complete without TargetBed: %+v", tmpl, wdl12.Stages[0])
+		}
+		legacyRunning := CalculateAnalysisProgress(tmpl, []model.SepiidaTask{
+			{JobName: "call-FixBed", Status: model.SepiidaStatusSuccess},
+			{JobName: "call-TargetBed", Status: model.SepiidaStatusRunning},
+		}, false)
+		if legacyRunning.Stages[0].Status != "running" || legacyRunning.Stages[0].Percent >= 100 {
+			t.Fatalf("%s legacy TargetBed running state was ignored: %+v", tmpl, legacyRunning.Stages[0])
+		}
+		legacyDone := CalculateAnalysisProgress(tmpl, []model.SepiidaTask{
+			{JobName: "call-FixBed", Status: model.SepiidaStatusSuccess},
+			{JobName: "call-TargetBed", Status: model.SepiidaStatusSuccess},
+		}, false)
+		if legacyDone.Stages[0].Status != "success" || legacyDone.Stages[0].Percent != 100 {
+			t.Fatalf("%s legacy preparation stage did not complete: %+v", tmpl, legacyDone.Stages[0])
+		}
 	}
 }

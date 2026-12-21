@@ -31,6 +31,9 @@ func TestMiniWDLCommandUsesAbsoluteConfiguredOutputDirectory(t *testing.T) {
 	if got := cmd.Args[len(cmd.Args)-1]; got != want {
 		t.Fatalf("miniwdl -d argument = %q, want %q", got, want)
 	}
+	if cmd.Dir != templateDir {
+		t.Fatalf("miniwdl working directory = %q, want %q", cmd.Dir, templateDir)
+	}
 }
 
 func TestLocalMiniWDLInputsUsesUploadedReads(t *testing.T) {
