@@ -94,6 +94,10 @@ export const authApi = {
     });
   },
 
+  resendActivation: async (data: { email: string; password: string }): Promise<{ message?: string }> => {
+    return api.post<{ message?: string }>('/v1/auth/activation/resend', data, { coreApi: false });
+  },
+
   logout: async (generation = sessionGeneration()): Promise<void> => {
     await withSessionLock(async () => {
       if (sessionGeneration() !== generation) return;

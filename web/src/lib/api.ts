@@ -244,6 +244,7 @@ function tryRefreshToken(originalCsrf: string | null, generation: string): Promi
 function shouldAttemptAuthRefresh(endpoint: string): boolean {
   return ![
     '/v1/auth/login',
+    '/v1/auth/activation/resend',
     '/v1/auth/register',
     '/v1/auth/registration-config',
     '/v1/auth/registration/resend',
