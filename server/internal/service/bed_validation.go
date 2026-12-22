@@ -58,14 +58,14 @@ func parseBEDIndex(r io.Reader) (map[string]int64, error) {
 
 func validateBEDStream(ctx context.Context, r io.Reader, compressed bool, contigs map[string]int64) error {
 	if compressed {
-		g, e := gzip.NewReader(r)
+		g, e := newGuardedGzipReader(r, bedMaxDecompressedBytes, bedGzipRatioWarmupBytes, defaultGzipMaxExpansionRatio)
 		if e != nil {
 			return fmt.Errorf("%w: gzip header", errBEDContent)
 		}
 		defer g.Close()
 		r = g
 	}
-	limited := &io.LimitedReader{R: r, N: (256 << 20) + 1}
+	limited := &io.LimitedReader{R: r, N: bedMaxDecompressedBytes + 1}
 	scan := bufio.NewScanner(limited)
 	scan.Buffer(make([]byte, 4096), 1<<20)
 	intervals := 0
@@ -98,6 +98,9 @@ func validateBEDStream(ctx context.Context, r io.Reader, compressed bool, contig
 		return errors.New("BED validation resource limit")
 	}
 	if e := scan.Err(); e != nil {
+		if errors.Is(e, ErrGzipBomb) || errors.Is(e, ErrDecompressedSizeLimit) {
+			return fmt.Errorf("%w: gzip expansion limit", errBEDContent)
+		}
 		if errors.Is(e, gzip.ErrChecksum) || errors.Is(e, gzip.ErrHeader) || errors.Is(e, io.ErrUnexpectedEOF) {
 			return fmt.Errorf("%w: gzip integrity", errBEDContent)
 		}

@@ -2,7 +2,6 @@ package service
 
 import (
 	"bufio"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,6 +23,8 @@ import (
 // Bound concurrent scans so a batch cannot exhaust disk bandwidth or memory.
 var localImportSlots = make(chan struct{}, 2)
 
+var localVCFImportTimeout = 10 * time.Minute
+
 func localImportError(code string) error { return errors.New("local_import_" + code) }
 
 type localFASTQ struct {
@@ -32,7 +33,7 @@ type localFASTQ struct {
 	scanner *bufio.Scanner
 	path    string
 	digest  hashWriter
-	gzip    *gzip.Reader
+	gzip    *guardedGzipReader
 	read    int
 }
 type hashWriter interface {
@@ -62,9 +63,9 @@ func openLocalFASTQ(root, path string) (*localFASTQ, error) {
 	}
 	digest := sha256.New()
 	var reader io.Reader = io.TeeReader(file, digest)
-	var compressed *gzip.Reader
+	var compressed *guardedGzipReader
 	if strings.HasSuffix(strings.ToLower(resolved), ".gz") {
-		compressed, err = gzip.NewReader(reader)
+		compressed, err = newGuardedGzipReader(reader, localFASTQMaxDecompressedBytes, localImportGzipRatioWarmupBytes, defaultGzipMaxExpansionRatio)
 		if err != nil {
 			file.Close()
 			return nil, localImportError("integrity")
@@ -77,9 +78,7 @@ func openLocalFASTQ(root, path string) (*localFASTQ, error) {
 }
 
 func hasLocalFASTQExtension(path string) bool {
-	name := strings.ToLower(path)
-	return strings.HasSuffix(name, ".fastq") || strings.HasSuffix(name, ".fq") ||
-		strings.HasSuffix(name, ".fastq.gz") || strings.HasSuffix(name, ".fq.gz")
+	return isFASTQFilename(path)
 }
 func (f *localFASTQ) close() {
 	if f.gzip != nil {
@@ -96,10 +95,13 @@ func readID(header string) string {
 }
 func (f *localFASTQ) next() (string, bool, error) {
 	if !f.scanner.Scan() {
-		if f.scanner.Err() != nil {
+		if f.scanner.Err() != nil || f.gzip.Err() != nil {
 			return "", false, localImportError("integrity")
 		}
 		return "", false, nil
+	}
+	if f.gzip.Err() != nil {
+		return "", false, localImportError("integrity")
 	}
 	header := f.scanner.Text()
 	if len(header) < 2 || header[0] != '@' {
@@ -281,7 +283,9 @@ func (s *DataAssetService) ImportLocalPair(ctx context.Context, req *model.Local
 		default:
 			return nil, localImportError("busy")
 		}
-		assets, err = validateLocalVCF(ctx, s.cfg.Storage.LocalDir, req.VCFPath)
+		vcfCtx, cancel := context.WithTimeout(ctx, localVCFImportTimeout)
+		assets, err = validateLocalVCF(vcfCtx, s.cfg.Storage.LocalDir, req.VCFPath)
+		cancel()
 	} else {
 		assets, err = registerLocalFASTQPair(s.cfg.Storage.LocalDir, req.Read1Path, req.Read2Path)
 	}

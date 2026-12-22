@@ -103,13 +103,8 @@ func (s *UploadService) getUserStorageFolder(ctx context.Context, userID uint) (
 }
 
 func (s *UploadService) CreateJob(ctx context.Context, userID uint, orgID string, req *model.UploadJobCreateRequest) (*model.UploadJob, []*model.UploadFile, []string, error) {
-	if req.FileType == model.UploadFileTypeVCF {
-		if len(req.Files) != 1 || req.Files[0].ReadType != model.ReadTypeVCF || !isVCFFilename(req.Files[0].FileName) {
-			return nil, nil, nil, fmt.Errorf("VCF upload requires exactly one .vcf/.vcf.gz/.vcf.bgz file")
-		}
-	}
-	if len(req.Files) == 0 {
-		return nil, nil, nil, fmt.Errorf("at least one file is required")
+	if err := validateUploadJobFiles(req); err != nil {
+		return nil, nil, nil, err
 	}
 	if err := validateUploadPolicyAcknowledgement(s.cfg.Storage.RetentionDays, req.UploadPolicyAcknowledged); err != nil {
 		return nil, nil, nil, err
@@ -122,18 +117,12 @@ func (s *UploadService) CreateJob(ctx context.Context, userID uint, orgID string
 			return nil, nil, nil, err
 		}
 		req.ReferenceGenome = genome
-		if len(req.Files) != 1 || req.Files[0].ReadType != model.ReadTypeBed {
-			return nil, nil, nil, fmt.Errorf("a BED upload must contain exactly one bed file")
-		}
 	} else {
 		req.ReferenceGenome = ""
 	}
 
 	var requestedBytes int64
 	for _, f := range req.Files {
-		if f.ReadType == model.ReadTypeVCF && req.FileType != model.UploadFileTypeVCF {
-			return nil, nil, nil, fmt.Errorf("VCF files require file_type=vcf")
-		}
 		if err := validateUploadFilename(f.FileName); err != nil {
 			return nil, nil, nil, err
 		}
@@ -149,15 +138,6 @@ func (s *UploadService) CreateJob(ctx context.Context, userID uint, orgID string
 		}
 		if s.cfg.Storage.MaxSizeMB > 0 && f.FileSize > int64(s.cfg.Storage.MaxSizeMB)*1024*1024 {
 			return nil, nil, nil, fmt.Errorf("file %s exceeds maximum size of %d MB", f.FileName, s.cfg.Storage.MaxSizeMB)
-		}
-		if req.FileType == model.UploadFileTypeBed {
-			lowerName := strings.ToLower(f.FileName)
-			if !strings.HasSuffix(lowerName, ".bed") && !strings.HasSuffix(lowerName, ".bed.gz") {
-				return nil, nil, nil, fmt.Errorf("BED file must use .bed or .bed.gz extension")
-			}
-			if f.FileSize > maxBEDUploadBytes {
-				return nil, nil, nil, fmt.Errorf("BED file exceeds maximum size of 20 MB")
-			}
 		}
 	}
 
@@ -247,7 +227,7 @@ func (s *UploadService) CreateJob(ctx context.Context, userID uint, orgID string
 			Status:          model.FileStatusPending, Source: model.DataAssetSourceUpload, ExpiresAt: expiresAt,
 		}
 		if objectStore != nil {
-			url, err := objectStore.presignUpload(ctx, storageKey)
+			url, err := objectStore.presignUpload(ctx, storageKey, f.FileSize)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -415,6 +395,10 @@ func (s *UploadService) SaveLocalFile(ctx context.Context, actor model.OverlayAc
 	if err != nil {
 		return nil, err
 	}
+	if err := validateUploadedLocalFile(filePath, existingFile.FileName, existingFile.ReadType); err != nil {
+		_ = os.Remove(filePath)
+		return nil, err
+	}
 	db := s.getDB()
 	if db == nil {
 		_ = os.Remove(filePath)
@@ -500,6 +484,14 @@ func (s *UploadService) CompleteS3File(ctx context.Context, actor model.OverlayA
 	}
 	if job.FileType == model.UploadFileTypeBed && size > maxBEDUploadBytes {
 		return nil, fmt.Errorf("BED file exceeds maximum size of 20 MB")
+	}
+	prefix, err := storage.readPrefix(ctx, file.StorageKey, uploadHeaderInspectBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateUploadedContentHeader(file.FileName, file.ReadType, prefix); err != nil {
+		_ = storage.delete(ctx, file.StorageKey)
+		return nil, err
 	}
 	db := s.getDB()
 	if db == nil {
@@ -839,7 +831,11 @@ func (s *UploadService) PresignMultipartParts(ctx context.Context, actor model.O
 			continue
 		}
 		seen[number] = struct{}{}
-		url, err := storage.presignUploadPart(ctx, file.StorageKey, session.UploadID, number)
+		partLength := session.PartSize
+		if number == total {
+			partLength = session.FileSize - int64(total-1)*session.PartSize
+		}
+		url, err := storage.presignUploadPart(ctx, file.StorageKey, session.UploadID, number, partLength)
 		if err != nil {
 			return nil, err
 		}
@@ -958,6 +954,14 @@ func (s *UploadService) CompleteMultipart(ctx context.Context, actor model.Overl
 	}
 	if size != session.FileSize {
 		return nil, fmt.Errorf("multipart object size mismatch: expected %d, got %d", session.FileSize, size)
+	}
+	prefix, err := storage.readPrefix(ctx, session.StorageKey, uploadHeaderInspectBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateUploadedContentHeader(file.FileName, file.ReadType, prefix); err != nil {
+		_ = storage.delete(ctx, session.StorageKey)
+		return nil, err
 	}
 	now := time.Now().UTC()
 	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -1104,7 +1108,7 @@ func (s *UploadService) RetryS3File(ctx context.Context, actor model.OverlayActo
 	if err != nil {
 		return nil, "", err
 	}
-	url, err := storage.presignUpload(ctx, file.StorageKey)
+	url, err := storage.presignUpload(ctx, file.StorageKey, file.FileSize)
 	if err != nil {
 		return nil, "", err
 	}

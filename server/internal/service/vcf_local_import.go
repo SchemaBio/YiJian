@@ -2,7 +2,6 @@ package service
 
 import (
 	"bufio"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,9 +33,10 @@ func validateLocalVCF(ctx context.Context, root, filename string) ([]model.DataA
 	digest := sha256.New()
 	raw := bufio.NewReader(io.TeeReader(f, digest))
 	var source io.Reader = raw
+	var gz *guardedGzipReader
 	magic, _ := raw.Peek(2)
 	if len(magic) == 2 && magic[0] == 31 && magic[1] == 139 {
-		gz, err := gzip.NewReader(raw)
+		gz, err = newGuardedGzipReader(raw, localVCFMaxDecompressedBytes, localImportGzipRatioWarmupBytes, defaultGzipMaxExpansionRatio)
 		if err != nil {
 			return nil, localImportError("integrity")
 		}
@@ -49,6 +49,9 @@ func validateLocalVCF(ctx context.Context, root, filename string) ([]model.DataA
 	columns := 0
 	version := false
 	for scanner.Scan() {
+		if gz.Err() != nil {
+			return nil, localImportError("integrity")
+		}
 		if ctx.Err() != nil {
 			return nil, localImportError("cancelled")
 		}

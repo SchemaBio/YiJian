@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -241,6 +242,10 @@ func (h *UploadHandler) UploadLocal(c *gin.Context) {
 		fileHeader.Size,
 	)
 	if err != nil {
+		if errors.Is(err, service.ErrInvalidUploadContent) {
+			ErrorBadRequest(c, err.Error())
+			return
+		}
 		ErrorInternal(c, "Failed to save file: "+err.Error())
 		return
 	}

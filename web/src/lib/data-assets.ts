@@ -334,6 +334,9 @@ async function uploadOne(file: File, readType: DataReadType, uploadPolicyAcknowl
   }
 }
 
+const FASTQ_FILENAME_PATTERN = /\.(?:fastq|fq)(?:\.gz)?$/i;
+const VCF_FILENAME_PATTERN = /\.vcf(?:\.gz|\.bgz)?$/i;
+
 export async function uploadDataFiles(
   read1: File | null,
   read2: File | null,
@@ -345,6 +348,9 @@ export async function uploadDataFiles(
 ): Promise<UploadBatchResult> {
   if (!read1 && !read2) throw new LocalizedError("common.selectAtLeastOneFile7487f9");
   if (read1 && read2) {
+    if (!FASTQ_FILENAME_PATTERN.test(read1.name) || !FASTQ_FILENAME_PATTERN.test(read2.name)) {
+      throw new Error('FASTQ files must use .fastq, .fq, .fastq.gz, or .fq.gz extension');
+    }
     const job = await requestPairedUploadJob(
       read1,
       read2,
@@ -414,7 +420,11 @@ export async function uploadDataFiles(
     }
   }
   const file = (read1 ?? read2) as File;
-  const readType = /\.vcf(?:\.gz|\.bgz)?$/i.test(file.name) ? 'vcf' : read1 ? 'read1' : 'read2';
+  const isVCF = VCF_FILENAME_PATTERN.test(file.name);
+  if (!isVCF && !FASTQ_FILENAME_PATTERN.test(file.name)) {
+    throw new Error('Only .fastq, .fq, .fastq.gz, .fq.gz, .vcf, .vcf.gz, or .vcf.bgz files are supported');
+  }
+  const readType = isVCF ? 'vcf' : read1 ? 'read1' : 'read2';
   const signal = read1 ? signals?.read1 : signals?.read2;
   let startedFileId: string | undefined;
   const singleCallbacks: UploadCallbacks = {

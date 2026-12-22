@@ -273,6 +273,18 @@ export default function DataCenterPage() {
   const handleUpload = async () => {
     if (admissionRef.current) return;
     if (!read1 && !read2) { setError(t("data.selectAtLeastOneReadOrReadbc8cd9")); return; }
+    if (vcfMode) {
+      if (!read1 || !/\.vcf(?:\.gz|\.bgz)?$/i.test(read1.name)) {
+        setError('VCF file must use .vcf, .vcf.gz, or .vcf.bgz extension');
+        return;
+      }
+    } else {
+      const invalidFastq = [read1, read2].find((file) => file && !/\.(?:fastq|fq)(?:\.gz)?$/i.test(file.name));
+      if (invalidFastq) {
+        setError('FASTQ file must use .fastq, .fq, .fastq.gz, or .fq.gz extension');
+        return;
+      }
+    }
     if (config?.temporary && !uploadPolicyAcknowledged) { setError(t("data.selectIConfirmFirst4667d6")); return; }
     const oversizedFile = [read1, read2].find((file) => file && config?.temporary && config.max_file_size_bytes > 0 && file.size > config.max_file_size_bytes);
     if (oversizedFile) { setError(t("data.exceedsTheSaasLimitOfGbPer9884ea", {p0: String(oversizedFile.name)})); return; }

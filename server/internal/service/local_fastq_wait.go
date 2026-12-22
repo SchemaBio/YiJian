@@ -10,6 +10,8 @@ import (
 	"gorm.io/gorm"
 )
 
+var localFASTQWaitTimeout = 30 * time.Minute
+
 type localFASTQObservation struct {
 	files   [2]os.FileInfo
 	checked bool
@@ -104,7 +106,9 @@ func (s *DataAssetService) checkLocalFASTQPairs(ctx context.Context, previous ma
 			next[id] = prior
 			continue
 		}
-		validated, validationErr := validateLocalPair(ctx, root, pair[0].StorageKey, pair[1].StorageKey)
+		pairCtx, cancel := context.WithTimeout(ctx, localFASTQWaitTimeout)
+		validated, validationErr := validateLocalPair(pairCtx, root, pair[0].StorageKey, pair[1].StorageKey)
+		cancel()
 		if ctx.Err() != nil || !current.matches(observeLocalFASTQPair(root, pair)) {
 			delete(next, id)
 			continue
