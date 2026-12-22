@@ -3592,5 +3592,45 @@
     "sampleNames": "样本名称",
     "saveSVG": "保存 SVG",
     "circularView": "环形视图"
+  },
+  "downloadDisplay": {
+    "fields": {
+      "vcf_raw": "原始 VCF",
+      "vcf_raw_tbi": "原始 VCF 索引",
+      "mt_vcf": "线粒体 VCF",
+      "mt_vcf_tbi": "线粒体 VCF 索引",
+      "snp_indel": "SNP/InDel 注释结果",
+      "snv": "SNV 注释结果",
+      "mt": "线粒体注释结果",
+      "cnv_region": "CNV 区域",
+      "cnv_gene": "CNV 外显子",
+      "mei": "MEI",
+      "upd": "UPD",
+      "roh": "ROH",
+      "qc_result": "QC 报告",
+      "str": "STR",
+      "bam": "BAM",
+      "bai": "BAM 索引",
+      "normalized_vcf": "规范化 VCF",
+      "normalized_vcf_tbi": "规范化 VCF 索引",
+      "annotated_vcf": "VEP 注释 VCF",
+      "annotated_vcf_tbi": "VEP 注释 VCF 索引",
+      "preprocessing": "VCF 预处理统计",
+      "sex_inference": "性别推算结果",
+      "sex_explanation": "性别推算说明",
+      "summary": "流程摘要"
+    },
+    "missing": {
+      "notProduced": "{p0} 未产生或未声明",
+      "mtVcfLegacy": "{p0} 未归档（旧版工作流未声明线粒体 VCF 时无法恢复原始文件）",
+      "bamMissing": "BAM {p0} 未归档或名称不唯一",
+      "unsupportedFile": "{p0} 不是受支持的结果文件",
+      "notArchivedOrUnreadable": "{p0} 未归档或不可读取",
+      "emptyOrUnreadable": "{p0} 文件为空或不可读取"
+    },
+    "errors": {
+      "rawZipFailed": "原始结果打包失败，请重试；未扣除积分",
+      "localZipFailed": "本地结果打包失败，请确认文件可读、未被修改且缓存空间充足后重试"
+    }
   }
 }

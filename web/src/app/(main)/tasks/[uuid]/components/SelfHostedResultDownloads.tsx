@@ -4,6 +4,7 @@ import * as React from 'react';
 import {api,apiResourceURL} from '@/lib/api';
 import {useText} from '@/i18n/useText';
 import {errorText} from '@/i18n/errors';
+import {downloadErrorText,missingOutputText} from '@/lib/download-display';
 import {ActionButton} from '@/components/shared/ActionButton';
 
 interface File {id:string;filename:string;size_bytes:number}
@@ -54,10 +55,10 @@ export function SelfHostedResultDownloads({taskId}:{taskId:string}) {
    <article className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border-default bg-canvas-default p-5">
     <div><h4 className="font-semibold">{t('selfHostedDownloads.resultZIP')}</h4><p className="mt-1 text-xs text-fg-muted">{catalog.zip?`${catalog.zip.filename} · ${size(catalog.zip.size_bytes)}`:t('selfHostedDownloads.zipDescription')}</p></div>
     {catalog.zip_status==='ready'&&catalog.zip?fileLink(catalog.zip,t('selfHostedDownloads.downloadZIP')):<ActionButton permission={null} action="download" variant="primary" disabled={busy||catalog.zip_status==='building'} onClick={()=>void prepare()}>{busy||catalog.zip_status==='building'?t('tasks.preparingZipeca113'):t('selfHostedDownloads.prepareZIP')}</ActionButton>}
-    {catalog.zip_error&&<p role="alert" className="w-full text-sm text-danger-fg">{catalog.zip_error}</p>}
+    {catalog.zip_error&&<p role="alert" className="w-full text-sm text-danger-fg">{downloadErrorText(catalog.zip_error,t)}</p>}
    </article>
    <article className="rounded-xl border border-border-default bg-canvas-default p-5"><h4 className="mb-3 font-semibold">{t('selfHostedDownloads.individualFiles')}</h4><div className="space-y-3">{(catalog.files??catalog.bams).map(file=><div key={file.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-3"><div className="min-w-0"><p className="break-all text-sm">{file.filename}</p><p className="mt-1 text-xs text-fg-muted">{size(file.size_bytes)}</p></div>{fileLink(file,t('data.download2b9d01'))}</div>)}</div></article>
-   {!!catalog.missing.length&&<details className="rounded-lg bg-canvas-subtle p-3 text-xs text-fg-muted"><summary>{t('tasks.viewOmittedOutputs8b837d')}{catalog.missing.length}</summary><ul className="mt-2 space-y-1">{catalog.missing.map((message,index)=><li key={index}>{message}</li>)}</ul></details>}
+   {!!catalog.missing.length&&<details className="rounded-lg bg-canvas-subtle p-3 text-xs text-fg-muted"><summary>{t('tasks.viewOmittedOutputs8b837d')}{catalog.missing.length}{t('tasks.items00cb6d')}</summary><ul className="mt-2 space-y-1">{catalog.missing.map((message,index)=><li key={index}>{missingOutputText(message,t)}</li>)}</ul></details>}
   </>}
  </section>;
 }

@@ -3592,5 +3592,45 @@
     "sampleNames": "Nombres de muestras",
     "saveSVG": "Guardar SVG",
     "circularView": "Vista circular"
+  },
+  "downloadDisplay": {
+    "fields": {
+      "vcf_raw": "VCF original",
+      "vcf_raw_tbi": "Índice del VCF original",
+      "mt_vcf": "VCF mitocondrial",
+      "mt_vcf_tbi": "Índice del VCF mitocondrial",
+      "snp_indel": "Resultado de anotación SNP/InDel",
+      "snv": "Resultado de anotación SNV",
+      "mt": "Resultado de anotación mitocondrial",
+      "cnv_region": "Región CNV",
+      "cnv_gene": "Exón CNV",
+      "mei": "MEI",
+      "upd": "UPD",
+      "roh": "ROH",
+      "qc_result": "Informe de control de calidad",
+      "str": "STR",
+      "bam": "BAM",
+      "bai": "Índice BAM",
+      "normalized_vcf": "VCF normalizado",
+      "normalized_vcf_tbi": "Índice del VCF normalizado",
+      "annotated_vcf": "VCF anotado con VEP",
+      "annotated_vcf_tbi": "Índice del VCF anotado con VEP",
+      "preprocessing": "Archivo de estadísticas de preprocesamiento VCF",
+      "sex_inference": "Resultado de sexo inferido",
+      "sex_explanation": "Explicación del sexo inferido",
+      "summary": "Resumen del flujo"
+    },
+    "missing": {
+      "notProduced": "{p0} no se generó ni se declaró",
+      "mtVcfLegacy": "{p0} no se archivó (no se puede recuperar el archivo original cuando un flujo heredado no declaró el VCF mitocondrial)",
+      "bamMissing": "BAM {p0} no está archivado o su nombre es ambiguo",
+      "unsupportedFile": "{p0} no es un archivo de resultado compatible",
+      "notArchivedOrUnreadable": "{p0} no está archivado o no se puede leer",
+      "emptyOrUnreadable": "{p0} está vacío o no se puede leer"
+    },
+    "errors": {
+      "rawZipFailed": "Error al empaquetar los resultados originales. Vuelve a intentarlo; no se descontaron créditos.",
+      "localZipFailed": "Error al empaquetar los resultados locales. Verifica que los archivos se puedan leer y no hayan cambiado, y que haya espacio suficiente en caché; luego vuelve a intentarlo."
+    }
   }
 }

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RawResultDownloads } from './RawResultDownloads';
 import { api } from '@/lib/api';
 
+const localeState = vi.hoisted(() => ({ value: 'zh-CN' as 'zh-CN' | 'zh-Hant' | 'en' | 'es-419' }));
+vi.mock('@/components/providers/LocaleProvider', () => ({ useAppLocale: () => localeState.value }));
 vi.mock('@/lib/api', () => ({ api: { get: vi.fn(), post: vi.fn(), download: vi.fn() } }));
 vi.mock('@/lib/runtime-config', () => ({ getRuntimeBackendFlavor: () => 'squid' }));
 vi.mock('@schema/ui-kit', () => ({ Button: ({ children, onClick, disabled }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean }) => <button onClick={onClick} disabled={disabled}>{children}</button> }));
@@ -13,6 +15,7 @@ const quote = (kind: string) => ({ id: 'paid-grant', kind, filename: `sample.${k
 const issued = (filename: string, expired = false) => ({ id: 'paid-grant', filename, url: `https://bucket.cos.ap-guangzhou.myqcloud.com/${filename}?signed=true`, credits_charged: 1, expires_at: new Date(Date.now() + (expired ? -60_000 : 1800_000)).toISOString(), grant_expires_at: new Date(Date.now() + 3 * 3600_000).toISOString(), refresh_after: new Date(Date.now() - 60_000).toISOString(), remaining_issues: 11, traffic_limit_bps: 83886080, ip_bound: false });
 
 beforeEach(() => {
+  localeState.value = 'zh-CN';
   vi.clearAllMocks();
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 });
@@ -112,4 +115,34 @@ it('does not quote or charge for a ZIP that fails to build', async () => {
  await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('ZIP build failed'));
  expect(api.post).toHaveBeenCalledTimes(1);
  expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+});
+
+it('updates missing-output notices and zip errors immediately when locale changes', async () => {
+ localeState.value = 'en';
+ const catalog = {
+   attempt_id: 'attempt',
+   zip_status: 'failed',
+   zip_error: '原始结果打包失败，请重试；未扣除积分',
+   bams: [],
+   missing: [
+     'upd 未产生或未声明',
+     'mt_vcf 未归档（旧版工作流未声明线粒体 VCF 时无法恢复原始文件）',
+     'BAM 1 未归档或名称不唯一',
+   ],
+ };
+ vi.mocked(api.get).mockImplementation(async path => path.endsWith('/active') ? [] : catalog);
+ const view = render(<RawResultDownloads taskId="task" />);
+ await screen.findByText('View omitted outputs (3 items)');
+ expect(screen.getByText('UPD was not produced or declared')).toBeInTheDocument();
+ expect(screen.getByText('Mitochondrial VCF was not archived (the original file cannot be recovered when a legacy workflow did not declare a mitochondrial VCF)')).toBeInTheDocument();
+ expect(screen.getByText('BAM 1 is not archived or its name is ambiguous')).toBeInTheDocument();
+ expect(screen.getByRole('alert')).toHaveTextContent('Failed to package raw results. Please retry; no credits were charged.');
+
+ localeState.value = 'zh-Hant';
+ view.rerender(<RawResultDownloads taskId="task" />);
+ expect(await screen.findByText('查看未包含的輸出（3 項）')).toBeInTheDocument();
+ expect(screen.getByText('UPD 未產生或未宣告')).toBeInTheDocument();
+ expect(screen.getByText('粒線體 VCF 未封存（舊版工作流程未宣告粒線體 VCF 時無法復原原始檔案）')).toBeInTheDocument();
+ expect(screen.getByText('BAM 1 未封存或名稱不唯一')).toBeInTheDocument();
+ expect(screen.getByRole('alert')).toHaveTextContent('原始結果打包失敗，請重試；未扣除積分');
 });

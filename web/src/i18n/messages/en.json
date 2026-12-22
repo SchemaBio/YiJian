@@ -3592,5 +3592,45 @@
     "sampleNames": "Sample names",
     "saveSVG": "Save SVG",
     "circularView": "Circular view"
+  },
+  "downloadDisplay": {
+    "fields": {
+      "vcf_raw": "Raw VCF",
+      "vcf_raw_tbi": "Raw VCF index",
+      "mt_vcf": "Mitochondrial VCF",
+      "mt_vcf_tbi": "Mitochondrial VCF index",
+      "snp_indel": "SNP/InDel annotation results",
+      "snv": "SNV annotation results",
+      "mt": "Mitochondrial annotation results",
+      "cnv_region": "CNV region",
+      "cnv_gene": "CNV exon",
+      "mei": "MEI",
+      "upd": "UPD",
+      "roh": "ROH",
+      "qc_result": "QC report",
+      "str": "STR",
+      "bam": "BAM",
+      "bai": "BAM index",
+      "normalized_vcf": "Normalized VCF",
+      "normalized_vcf_tbi": "Normalized VCF index",
+      "annotated_vcf": "VEP annotated VCF",
+      "annotated_vcf_tbi": "VEP annotated VCF index",
+      "preprocessing": "VCF preprocessing statistics",
+      "sex_inference": "Inferred sex result",
+      "sex_explanation": "Inferred sex explanation",
+      "summary": "Workflow summary"
+    },
+    "missing": {
+      "notProduced": "{p0} was not produced or declared",
+      "mtVcfLegacy": "{p0} was not archived (the original file cannot be recovered when a legacy workflow did not declare a mitochondrial VCF)",
+      "bamMissing": "BAM {p0} is not archived or its name is ambiguous",
+      "unsupportedFile": "{p0} is not a supported result file",
+      "notArchivedOrUnreadable": "{p0} is not archived or unreadable",
+      "emptyOrUnreadable": "{p0} is empty or unreadable"
+    },
+    "errors": {
+      "rawZipFailed": "Failed to package raw results. Please retry; no credits were charged.",
+      "localZipFailed": "Failed to package local results. Confirm that files are readable and unchanged and that cache space is sufficient, then retry."
+    }
   }
 }
