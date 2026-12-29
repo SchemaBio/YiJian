@@ -596,7 +596,6 @@
     "storageIsFullDeleteUnusedDataOr56d3c8": "存储总容量已用尽，请删除不再需要的数据，或联系 SaaS 管理员调整容量。",
     "searchFilenameInternalIdOrUuid462576": "搜索文件名、内部编号或 UUID",
     "canceling6bc0d6": "正在取消…",
-    "viewUpload955ec2": "查看上传 {p0}%",
     "uploadDatad1b00d": "上传数据",
     "loadingDataAssetsfde260": "正在加载数据资产",
     "noMatchingDataAssets29b140": "没有匹配的数据资产",

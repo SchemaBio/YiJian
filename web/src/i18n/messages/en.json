@@ -596,7 +596,6 @@
     "storageIsFullDeleteUnusedDataOr56d3c8": "Storage is full. Delete unused data or ask your SaaS administrator to adjust capacity.",
     "searchFilenameInternalIdOrUuid462576": "Search filename, internal ID or UUID",
     "canceling6bc0d6": "Canceling…",
-    "viewUpload955ec2": "View upload {p0}%",
     "uploadDatad1b00d": "Upload data",
     "loadingDataAssetsfde260": "Loading data assets",
     "noMatchingDataAssets29b140": "No matching data assets",

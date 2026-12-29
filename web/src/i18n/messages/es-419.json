@@ -596,7 +596,6 @@
     "storageIsFullDeleteUnusedDataOr56d3c8": "El almacenamiento está lleno. Elimina datos que ya no necesites o pide al administrador de SaaS que ajuste la capacidad.",
     "searchFilenameInternalIdOrUuid462576": "Buscar nombre de archivo, identificador interno o UUID",
     "canceling6bc0d6": "Cancelando…",
-    "viewUpload955ec2": "Ver carga {p0}%",
     "uploadDatad1b00d": "Cargar datos",
     "loadingDataAssetsfde260": "Cargando archivos de datos",
     "noMatchingDataAssets29b140": "No hay archivos de datos coincidentes",

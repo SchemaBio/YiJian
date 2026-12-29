@@ -250,7 +250,6 @@
   "存储总容量已用尽，请删除不再需要的数据，或联系 SaaS 管理员调整容量。": "data.storageIsFullDeleteUnusedDataOr56d3c8",
   "搜索文件名、内部编号或 UUID": "data.searchFilenameInternalIdOrUuid462576",
   "正在取消…": "data.canceling6bc0d6",
-  "查看上传 {p0}%": "data.viewUpload955ec2",
   "上传数据": "data.uploadDatad1b00d",
   "正在加载数据资产": "data.loadingDataAssetsfde260",
   "没有匹配的数据资产": "data.noMatchingDataAssets29b140",

@@ -270,6 +270,17 @@ export default function DataCenterPage() {
     }
   };
 
+  const openUpload = (asVcf: boolean) => {
+    if (asVcf !== vcfMode) {
+      setRead1(null);
+      setRead2(null);
+      setInternalId('');
+      setVcfMode(asVcf);
+    }
+    if (!uploadBusy || asVcf !== vcfMode) setUploadPolicyAcknowledged(false);
+    setUploadOpen(true);
+  };
+
   const handleUpload = async () => {
     if (admissionRef.current) return;
     if (!read1 && !read2) { setError(t("data.selectAtLeastOneReadOrReadbc8cd9")); return; }
@@ -488,7 +499,14 @@ export default function DataCenterPage() {
 
   const uploadQueue = (
     <div role="status" className="rounded-md border border-border-default bg-canvas-subtle px-4 py-3 text-sm">
-      <p className="font-medium text-fg-default">{t("uploadExperience.queueHint", { p0: queuedUploads.length })}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+        <p className="text-fg-default">{t("uploadExperience.queueHint", { p0: queuedUploads.length })}</p>
+        {!uploadOpen && uploadBusy && (
+          <span className="tabular-nums text-accent-fg">
+            {canceling ? t("data.canceling6bc0d6") : t("data.uploading2c0454", { p0: progress })}
+          </span>
+        )}
+      </div>
       {queuedUploads.length > 0 && <>
         <ol className="mt-2 list-decimal space-y-1 break-all pl-5 text-fg-default">
           {queuedUploads.map(upload => (
@@ -560,12 +578,15 @@ export default function DataCenterPage() {
             <HoverHint content={t("admin.refresh38108e")}><ActionButton size="small" iconOnly action="refresh" variant="ghost" type="button" className="rounded-md p-2 text-fg-muted hover:bg-canvas-subtle hover:text-fg-default"  aria-label={t("admin.refresh38108e")} onClick={() => void load(search)} /></HoverHint>
           </div>
           <select aria-label={t('vcfAnnotation.allTypes')} className="h-8 rounded-md border border-border-default bg-canvas-default px-3 py-0 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-emphasis" value={typeFilter} onChange={e=>setTypeFilter(e.target.value)}><option value="">{t('vcfAnnotation.allTypes')}</option><option value="vcf">{t('vcfAnnotation.vcfOnly')}</option><option value="fastq">{t('vcfAnnotation.fastqOnly')}</option></select>
-          <Button action="upload" disabled={canceling} onClick={()=>{setVcfMode(true);setRead1(null);setRead2(null);setUploadPolicyAcknowledged(false);setUploadOpen(true);}}>{t('vcfAnnotation.upload')}</Button>
+          <Button action="upload" disabled={canceling} onClick={() => openUpload(true)}>{t('vcfAnnotation.upload')}</Button>
           {getRuntimeBackendFlavor() !== 'squid' && <>
            <Button permission={null} action="download" disabled={!config?.local_import_directory} onClick={downloadLocalTemplate}>{t('samples.downloadTemplatea3afb2')}</Button>
            <Button permission={['data.manage','samples.write']} action="upload" disabled={!config?.local_import_directory} onClick={()=>setLocalImportOpen(true)}>{t('localDataImport.title')}</Button>
           </>}
-          <Button action="upload" variant="primary"  disabled={canceling} onClick={() => { if (!uploadBusy) { setUploadPolicyAcknowledged(false); setVcfMode(Boolean(activeUpload?.files.some(f=>f.readType==='vcf'))); } setUploadOpen(true); }}>{canceling ? t("data.canceling6bc0d6") : uploading ? t("data.viewUpload955ec2", {p0: String(progress)}) : t("data.uploadDatad1b00d")}</Button>
+          <Button action="upload" variant="primary" disabled={canceling}
+            onClick={() => openUpload(activeUpload?.status === 'needs_file' && activeUpload.files.some(file => file.readType === 'vcf'))}>
+            {t("data.uploadDatad1b00d")}
+          </Button>
         </div>
 
         {loading ? (

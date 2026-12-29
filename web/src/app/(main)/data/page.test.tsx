@@ -45,8 +45,8 @@ it.each(['footer', 'close'])('allows hiding an active self-hosted upload via %s 
  uploads.activeUpload={status:'uploading',progress:27,files:[],read1Name:'sample_R1.fastq.gz'};
  vi.mocked(listDataAssets).mockResolvedValue({items:[],total:0,page:1,page_size:20,total_pages:0});
  render(<DataCenterPage/>);
- const view=await screen.findByRole('button',{name:/查看上传/});
- fireEvent.click(view);
+ expect(await screen.findByText('上传中 27%')).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'上传数据'}));
  const dialog=screen.getByRole('dialog');
  const hide=within(dialog).getByRole('button',{name:'收起'});
  expect(hide).toBeEnabled();
@@ -55,14 +55,14 @@ it.each(['footer', 'close'])('allows hiding an active self-hosted upload via %s 
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
  expect(uploads.cancelUpload).not.toHaveBeenCalled();
  expect(uploads.activeUpload.status).toBe('uploading');
- fireEvent.click(screen.getByRole('button',{name:/查看上传/}));
+ fireEvent.click(screen.getByRole('button',{name:'上传数据'}));
  expect(within(screen.getByRole('dialog')).getByText('27%')).toBeInTheDocument();
 });
 it('keeps the upload window open during cancellation in self-hosting', async () => {
  uploads.activeUpload={status:'uploading',progress:27,files:[]};
  vi.mocked(listDataAssets).mockResolvedValue({items:[],total:0,page:1,page_size:20,total_pages:0});
  const {rerender}=render(<DataCenterPage/>);
- fireEvent.click(await screen.findByRole('button',{name:/查看上传/}));
+ fireEvent.click(await screen.findByRole('button',{name:'上传数据'}));
  uploads.activeUpload={...uploads.activeUpload,status:'canceling'};rerender(<DataCenterPage/>);
  expect(within(screen.getByRole('dialog')).getByRole('button',{name:'收起'})).toBeDisabled();
  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'关闭弹窗'}));
@@ -72,7 +72,7 @@ it('preserves the existing SaaS upload window behavior', async () => {
  mode.backend='squid';uploads.activeUpload={status:'uploading',progress:27,files:[]};
  vi.mocked(listDataAssets).mockResolvedValue({items:[],total:0,page:1,page_size:20,total_pages:0});
  render(<DataCenterPage/>);
- fireEvent.click(await screen.findByRole('button',{name:/查看上传/}));
+ fireEvent.click(await screen.findByRole('button',{name:'上传数据'}));
  expect(within(screen.getByRole('dialog')).getByRole('button',{name:'收起'})).toBeEnabled();
  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'收起'}));
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -88,7 +88,7 @@ it('shows an accepted upload batch by filename on the page and in the upload win
   });
   vi.mocked(listDataAssets).mockResolvedValue({items:[], total:0, page:1, page_size:20, total_pages:0});
   render(<DataCenterPage />);
-  fireEvent.click(await screen.findByRole('button', {name:/查看上传/}));
+  fireEvent.click(await screen.findByRole('button', {name:'上传数据'}));
   const dialog = screen.getByRole('dialog');
   const [read1, read2] = dialog.querySelectorAll('input[type=file]');
   fireEvent.change(read1, {target:{files:[new File(['r1'], 'queued_R1.fastq')]}});
@@ -98,11 +98,30 @@ it('shows an accepted upload batch by filename on the page and in the upload win
   const queuedFiles = 'queued_R1.fastq · queued_R2.fastq';
   expect(await screen.findByText(queuedFiles)).toBeVisible();
   expect(screen.getByText('上传队列 · 1 组等待中')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', {name:/查看上传/}));
+  expect(screen.getByText('上传中 27%')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name:'上传数据'}));
   const reopened = within(screen.getByRole('dialog'));
   expect(reopened.getByText(queuedFiles)).toBeVisible();
   expect(reopened.getByText('active_R1.fastq')).toBeVisible();
   expect(reopened.getByText('27%')).toBeVisible();
+});
+
+it('opens a fresh FASTQ form after hiding a VCF draft during an upload', async () => {
+  uploads.activeUpload = {status:'uploading', progress:27, files:[], read1Name:'active.vcf'};
+  vi.mocked(listDataAssets).mockResolvedValue({items:[], total:0, page:1, page_size:20, total_pages:0});
+  render(<DataCenterPage />);
+  fireEvent.click(await screen.findByRole('button', {name:'上传 VCF'}));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(dialog.querySelector('input[type=file]')!, {target:{files:[new File(['vcf'], 'draft.vcf')]}});
+  fireEvent.click(within(dialog).getByRole('button', {name:'收起'}));
+
+  fireEvent.click(screen.getByRole('button', {name:'上传数据'}));
+  const reopened = within(screen.getByRole('dialog'));
+  expect(reopened.getByText('Read1（R1 FASTQ）')).toBeVisible();
+  expect(reopened.getByText('Read2（R2 FASTQ）')).toBeVisible();
+  expect(reopened.queryByText('draft.vcf')).not.toBeInTheDocument();
+  expect(reopened.getByRole('button', {name:'加入上传队列'})).toBeDisabled();
+  expect(reopened.getByText('active.vcf')).toBeVisible();
 });
 
 it('dismisses the recovery notice without discarding resumable metadata', async () => {

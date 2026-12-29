@@ -596,7 +596,6 @@
     "storageIsFullDeleteUnusedDataOr56d3c8": "存儲總容量已用盡，請刪除不再需要的資料，或聯繫 SaaS 管理員調整容量。",
     "searchFilenameInternalIdOrUuid462576": "搜索檔案名、內部編號或 UUID",
     "canceling6bc0d6": "正在取消…",
-    "viewUpload955ec2": "查看上傳 {p0}%",
     "uploadDatad1b00d": "上傳資料",
     "loadingDataAssetsfde260": "正在載入資料資產",
     "noMatchingDataAssets29b140": "沒有匹配的資料資產",
